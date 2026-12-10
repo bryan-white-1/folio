@@ -1,4 +1,9 @@
 {
+  "이미지 포함 Markdown": "Embed images in Markdown",
+  "켜면 로컬 이미지를 문서에 포함하고, 끄면 이미지 파일을 별도로 저장합니다.": "Store local images inside the document when enabled, or as separate files when disabled.",
+  "문서 크기는 50 MiB 이하여야 합니다": "Documents must be 50 MiB or smaller.",
+  "이미지 인코딩 실패": "Could not encode the image",
+  "이미지 경로를 변환하지 못했습니다": "Could not convert the image destination",
   "글자색": "Text color",
   "Markdown을 변환하지 못했습니다.": "Could not convert the Markdown document.",
   "열린 문서와 다른 경로로 내보내세요.": "Export to a path other than an open document.",

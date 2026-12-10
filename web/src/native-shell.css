@@ -17,3 +17,5 @@
 .host-example{display:block;width:100%;padding:14px 10px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}
 
 .host-new{position:relative}#host-new-menu{position:absolute;left:0;right:auto;top:calc(100% + 6px);min-width:230px}
+
+.host-dialog label.host-check{display:flex;align-items:center;gap:8px}.host-dialog .host-check input{width:1rem;height:1rem;margin:0;accent-color:var(--accent)}

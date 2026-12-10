@@ -19,7 +19,7 @@
         return result;
     }
     void displayDocument(bool resume, std::function<void()> next = {}) {
-        loaded = std::move(next); loadDeadline = GetTickCount64() + 15000;
+        loaded = std::move(next); loadDeadline = editorDeadline();
         Json message = current;
         message["type"] = "load"; message["documentId"] = documentId; message["name"] = documentName();
         message["kind"] = kind(); message["session"] = true; message["resume"] = resume;

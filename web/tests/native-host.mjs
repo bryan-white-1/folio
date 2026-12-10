@@ -77,10 +77,26 @@ try {
   } else console.log('SKIP Windows system clipboard: explicitly excluded by --skip-system-clipboard');
   await page.keyboard.insertText('\n\n');
   await page.evaluate(() => { const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII='), c => c.charCodeAt(0)); const data = new DataTransfer(); data.items.add(new File([bytes], 'clipboard.png', { type: 'image/png' })); document.querySelector('.cm-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); });
-  await waitFor(async () => (await state()).text.includes('![이미지](assets/'), 'Image paste import failed');
+  await waitFor(async () => (await state()).text.includes('![이미지](data:image/png;base64,'), 'Image paste import failed');
   await page.getByRole('tab', { name: '렌더링', exact: true }).click();
-  await page.waitForFunction(() => [...document.querySelectorAll('.ProseMirror img')].some(i => i.complete && i.naturalWidth === 1)); tests.push('Native image import / relative path / restricted resource serving');
+  await page.waitForFunction(() => [...document.querySelectorAll('.ProseMirror img')].some(i => i.complete && i.naturalWidth === 1)); tests.push('Native paste embeds and renders PNG by default');
   await packet({ type: 'command', name: 'save' }); await waitFor(async () => !(await state()).dirty, 'Image save failed');
+  const embeddedText = await readFile(doc, 'utf8');
+  const dataUrl = embeddedText.match(/data:image\/png;base64,[A-Za-z0-9+/=]+/)[0];
+  async function setEmbedding(value) {
+    await page.getByRole('button', { name: '설정 · Configuration' }).click();
+    await page.locator('#host-embed-images').setChecked(value);
+    await page.locator('.host-dialog').getByRole('button', { name: '저장', exact: true }).click();
+    await waitFor(async () => JSON.parse(await readFile(path.join(profile, 'settings.json'), 'utf8')).EmbedImages === value, 'Image setting persistence');
+  }
+  await setEmbedding(false); await packet({ type: 'command', name: 'save' });
+  await waitFor(async () => (await state()).text.includes('](assets/') && !(await state()).dirty, 'Extract embedded image');
+  const linked = (await readFile(doc, 'utf8')).match(/assets\/[a-fA-F0-9]+\.png/)[0];
+  assert.deepEqual(await readFile(path.join(profile, linked)), Buffer.from(dataUrl.split(',')[1], 'base64'));
+  await setEmbedding(true); await packet({ type: 'command', name: 'save' });
+  await waitFor(async () => (await state()).text.includes(dataUrl) && !(await state()).dirty, 'Embed existing image');
+  assert.equal(await readFile(doc, 'utf8'), embeddedText);
+  tests.push('Save converts existing assets in both directions and preserves PNG and Markdown');
   const other = path.join(profile, '전달 문서.md'); await writeFile(other, '# 전달 성공\n');
   const forwarded = spawn(path.join(payload, 'Folio.exe'), [other], { env, windowsHide: true, stdio: 'ignore' });
   assert.equal((await once(forwarded, 'exit'))[0], 0); await waitFor(async () => (await state()).text.startsWith('# 전달 성공'), 'Single instance forwarding failed'); tests.push('Same-user pipe / Korean path / single instance activation');

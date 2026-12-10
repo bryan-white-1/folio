@@ -89,7 +89,40 @@ int main() {
     rejects([&] { contained(root, "assets/a.png%00"); });
     auto png = base64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4"
                       "2mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=");
+    require(defaults()["EmbedImages"].boolean() && p["EmbedImages"].boolean(), "Embedding defaults on for new and upgraded profiles");
+    p["EmbedImages"] = false;
+    savePreferences(p);
+    require(!loadPreferences()["EmbedImages"].boolean(true), "Embedding opt-out persists");
+    auto embedded = importImages(root / L"single" / L"document.md", {png}, true).array()[0].str();
+    require(embedded.starts_with("data:image/png;base64,") && base64(embedded.substr(22)) == png &&
+            !fs::exists(root / L"single"), "Lossless inline import without a sidecar");
+    auto large = root / L"limit.txt";
+    std::string limit(maxDocumentBytes, 'x');
+    auto digest = saveDocument(large, limit, "\n", false, "");
+    require(openDocument(large).text == limit && fingerprint(large) == digest, "Open and fingerprint exactly 50 MiB");
+    rejects([&] { saveDocument(large, limit, "\n", true, digest); });
+    require(fingerprint(large) == digest, "Oversize final bytes preserve saved document");
+    auto oversized = root / L"oversize.md";
+    writeNew(oversized, limit + "x");
+    rejects([&] { openDocument(oversized); });
     auto images = importImages(root / L"draft" / L"document.md", {png});
+    auto docs = root / L"draft" / L"sample.md";
+    const auto ref = images.array()[0].str();
+    std::string prefix = "한글\r\n\n![title](<";
+    const int start = int(normalize(prefix).size());
+    auto range = Json::object({{"from", start}, {"to", start + int(ref.size())}, {"url", ref}});
+    MarkdownImages conversion;
+    auto single = conversion.prepare(docs, file, prefix + ref + "> 'title')", Json::Array{range}, true);
+    require(single == prefix + embedded + "> 'title')", "Embedding rewrites only the destination in mixed-EOL Markdown");
+    auto extractedPath = root / L"assets" / wide(hash(png) + ".png");
+    {
+      MarkdownImages extraction;
+      range["to"] = start + int(embedded.size()); range["url"] = Json();
+      auto linked = extraction.prepare(docs, file, single, Json::Array{range}, false);
+      require(readBytes(extractedPath) == png && linked == prefix + "assets/" + hash(png) + ".png> 'title')",
+              "Extraction retains original PNG, title and angle brackets");
+    }
+    require(!fs::exists(extractedPath), "Failed or cancelled save cleans up extracted image");
     auto source = contained(root / L"draft", images.array()[0].str());
     require(fs::exists(source), "Image import");
     fs::create_directories(root / L"saved");

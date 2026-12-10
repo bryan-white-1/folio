@@ -43,7 +43,7 @@ export function analyze(text: string): { headings: Heading[]; protectedReason: s
   let protectedReason: string | null = /^(---|\+\+\+)\n/.test(text) ? t('메타데이터') : null;
   const visit = (n: Node) => {
     if (tags.has(n)) return;
-    if (n.type === 'image' && n.url) images.push(n.url);
+    if (n.type === 'image' && n.url && !n.url.startsWith('data:')) images.push(n.url);
     if (['html', 'definition', 'linkReference', 'imageReference', 'footnoteDefinition', 'footnoteReference'].includes(n.type)) protectedReason ??= t('HTML 또는 참조 문법');
     n.children?.forEach(visit);
   };

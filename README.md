@@ -1,4 +1,4 @@
-Updated: 2026-11-27 09:03 KST (UTC+09:00)
+Updated: 2026-12-10 10:10 KST (UTC+09:00)
 
 # Folio
 
@@ -8,9 +8,9 @@ Edit the document as you read it. Turn Mermaid code into diagrams, navigate by h
 
 **Windows x64 MSI installer.** No account, server, or subscription is required for local editing.
 
-[Download for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.13/Folio-Setup-0.2.13-win-x64-online.msi) · [Release notes](https://github.com/bryan-white-1/folio/releases/tag/v0.2.13) · [Features](#features) · [Build from source](#build-from-source) · [Apache-2.0](LICENSE)
+[Download for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.14/Folio-Setup-0.2.14-win-x64-online.msi) · [Release notes](https://github.com/bryan-white-1/folio/releases/tag/v0.2.14) · [Features](#features) · [Build from source](#build-from-source) · [Apache-2.0](LICENSE)
 
-**Current release: 0.2.13** — Type in large Markdown files with lower input latency in source and rendered modes. See the [English release notes](RELEASE_NOTES.md).
+**Current release: 0.2.14** — Save Markdown with embedded images by default and open documents up to 50 MiB. See the [English release notes](RELEASE_NOTES.md).
 
 ![Folio's English interface with a Markdown heading outline, Mermaid workflow, and editable table](docs/images/folio-overview.png)
 
@@ -42,7 +42,7 @@ Choose Markdown or Text from **+ New**. Press Enter at the end of the last table
 | **Table spacing and column widths** | Drag column boundaries to resize them. Adjust the shared body/table line spacing from 1.00× to 3.00× with a live preview. Edit rows, columns, and alignment from the table's context menu. |
 | **Markdown table of contents** | Navigate an automatic H1–H6 heading outline, including Setext headings. Search, collapse sections, jump to a heading, or rename it from the sidebar. |
 | **Image resizing** | Select an image, drag its resize handle, or enter a pixel width. Restore its original size, undo changes, and keep custom widths after saving and reopening. |
-| **Images saved with the document** | Insert image files or paste screenshots. Folio copies them to an adjacent `assets` folder; images in a new document are kept temporarily and copied on first save. Save As to another folder also copies referenced local images. |
+| **Images saved with the document** | Insert image files or paste screenshots. **Settings → Embed images in Markdown** is on by default. Saving embeds local images as Base64 data URLs. Turn it off to save images in adjacent files. |
 | **Full file paths for AI workflows** | Click the filename to view and copy its absolute path, or right-click it to copy directly. Paste the path into a prompt for an AI tool that has access to your local files. |
 | **20 recent files** | Reopen up to 20 recent documents with `Ctrl+Shift+O`. Search by filename or folder, see full paths, and resume work after restarting the app. |
 | **Rendered and source editing** | Edit formatted Markdown directly or switch to the CodeMirror source editor with syntax highlighting, line numbers, and find/replace. |
@@ -86,11 +86,11 @@ Screenshots show the 0.2.2 native app's English interface with sample documents.
 
 Folio uses a **C++/Win32 host and the shared Microsoft WebView2 Runtime**, with Milkdown, CodeMirror, and Mermaid inside the editor. The native package does not bundle .NET or Windows App SDK runtimes.
 
-The `Folio-Setup-0.2.13-win-x64-online.msi` download includes the editor, examples, documentation, and WebView2 bootstrapper. Exact bytes and SHA-256 checksums are supplied with the [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.13). A shared WebView2 installation is separate: if it is missing, the online installer downloads it during setup. Local document editing then works offline.
+The `Folio-Setup-0.2.14-win-x64-online.msi` download includes the editor, examples, documentation, and WebView2 bootstrapper. Exact bytes and SHA-256 checksums are supplied with the [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.14). A shared WebView2 installation is separate: if it is missing, the online installer downloads it during setup. Local document editing then works offline.
 
 ## Install
 
-1. Download [Folio 0.2.13 for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.13/Folio-Setup-0.2.13-win-x64-online.msi).
+1. Download [Folio 0.2.14 for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.14/Folio-Setup-0.2.14-win-x64-online.msi).
 2. Run the installer and launch **Folio** from the Start menu. Folio installs per user without requiring administrator rights for the app.
 3. Open a Markdown file, or explore **More → Example documents**.
 
@@ -126,7 +126,7 @@ flowchart LR
 
 ## Your files stay portable
 
-Documents are UTF-8 text files with a 10 MiB opening limit; `.md` and `.markdown` select Markdown mode. Unsupported encodings and binary files are rejected. Images are separate local assets, so keep the Markdown file and its `assets` folder together when sharing or moving a document.
+Documents are UTF-8 text files with a 50 MiB opening limit; `.md` and `.markdown` select Markdown mode. Unsupported encodings and binary files are rejected. Embedded documents can be shared as a single file. For Markdown viewers that block data URLs, disable embedding, save, and share the Markdown with its local images.
 
 Folio stores table widths and image sizes in adjacent `folio:table:v1` and `folio:image:v1` HTML comments. Other Markdown viewers can display the content at their default sizes; deleting the comments restores automatic sizing in Folio. Keep each comment next to its table or image.
 

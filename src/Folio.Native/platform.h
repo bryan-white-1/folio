@@ -85,6 +85,10 @@ inline std::string hash(const std::string &bytes) {
     }
     return s;
 }
+inline constexpr size_t maxDocumentBytes = 50 * 1024 * 1024;
+inline void checkDocumentSize(size_t size) {
+    if (size > maxDocumentBytes) throw std::runtime_error("문서 크기는 50 MiB 이하여야 합니다");
+}
 inline std::string readBytes(const fs::path &p, size_t limit = 32 * 1024 * 1024) {
     Handle h(CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -92,7 +96,7 @@ inline std::string readBytes(const fs::path &p, size_t limit = 32 * 1024 * 1024)
     LARGE_INTEGER n;
     check(GetFileSizeEx(h, &n), "파일 크기 확인 실패");
     if (n.QuadPart < 0 || static_cast<unsigned long long>(n.QuadPart) > limit)
-        throw std::runtime_error("파일 크기 제한을 초과했습니다");
+        throw std::runtime_error(limit == maxDocumentBytes ? "문서 크기는 50 MiB 이하여야 합니다" : "파일 크기 제한을 초과했습니다");
     std::string s(size_t(n.QuadPart), 0);
     DWORD got = 0;
     check(ReadFile(h, s.data(), DWORD(s.size()), &got, nullptr), "파일 읽기 실패");
@@ -103,7 +107,7 @@ inline std::string readBytes(const fs::path &p, size_t limit = 32 * 1024 * 1024)
 inline std::string fingerprint(const fs::path &p) {
     if (!fs::exists(p))
         return {};
-    return hash(readBytes(p));
+    return hash(readBytes(p, maxDocumentBytes));
 }
 inline void writeNew(const fs::path &p, const std::string &s) {
     Handle h(CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
@@ -152,7 +156,7 @@ struct Opened {
     bool bom;
 };
 inline Opened openDocument(const fs::path &p) {
-    auto bytes = readBytes(p, 10 * 1024 * 1024);
+    auto bytes = readBytes(p, maxDocumentBytes);
     bool bom = bytes.starts_with("\xef\xbb\xbf");
     auto text = bytes.substr(bom ? 3 : 0);
     wide(text);
@@ -174,6 +178,7 @@ inline std::string saveDocument(const fs::path &p, const std::string &text, cons
     }
     if (bom)
         s = "\xef\xbb\xbf" + s;
+    checkDocumentSize(s.size());
     atomicWrite(p, s, expected);
     return hash(s);
 }
@@ -240,7 +245,7 @@ inline void logError(const std::string &message) {
     }
 }
 inline Json defaults() {
-    return Json::object({{"Theme", "light"},
+    return Json::object({{"Theme", "light"}, {"EmbedImages", true},
                          {"Language", defaultLanguage()},
                          {"Width", 1280},
                          {"Height", 860},
@@ -252,6 +257,7 @@ inline Json defaults() {
                          {"FontFamily", "Malgun Gothic"}});
 }
 inline void normalizePreferences(Json &p) {
+    p["EmbedImages"] = p["EmbedImages"].boolean(true);
     const auto theme = p["Theme"].str();
     if (theme != "light" && theme != "dark" && theme != "explorer" && theme != "sky" &&
         theme != "paper" && theme != "lavender") p["Theme"] = "light";
@@ -365,7 +371,18 @@ inline std::string imageExtension(const std::string &b) {
         return ".bmp";
     throw std::runtime_error("PNG·JPEG·GIF·WebP·BMP 이미지만 지원합니다");
 }
-inline Json importImages(const fs::path &doc, const std::vector<std::string> &images) {
+inline std::string imageDataUrl(const std::string &bytes, const std::string &extension) {
+    const auto mime = extension == ".jpg" ? "jpeg" : extension == ".svg" ? "svg+xml" : extension.substr(1);
+    DWORD length = 0;
+    constexpr DWORD flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+    auto data = reinterpret_cast<const BYTE *>(bytes.data());
+    check(CryptBinaryToStringA(data, DWORD(bytes.size()), flags, nullptr, &length), "이미지 인코딩 실패");
+    std::string result(length, 0);
+    check(CryptBinaryToStringA(data, DWORD(bytes.size()), flags, result.data(), &length), "이미지 인코딩 실패");
+    result.resize(length);
+    return "data:image/" + mime + ";base64," + result;
+}
+inline Json importImages(const fs::path &doc, const std::vector<std::string> &images, bool embed = false) {
     size_t bytes = 0;
     std::vector<std::string> extensions;
     for (auto &b : images) {
@@ -374,6 +391,11 @@ inline Json importImages(const fs::path &doc, const std::vector<std::string> &im
     }
     if (images.empty() || images.size() > 16 || bytes > 20 * 1024 * 1024)
         throw std::runtime_error("이미지는 16개·합계 20MB 이하로 삽입하세요");
+    if (embed) {
+        Json::Array urls;
+        for (size_t i = 0; i < images.size(); ++i) urls.emplace_back(imageDataUrl(images[i], extensions[i]));
+        return urls;
+    }
     auto dir = doc.parent_path() / L"assets";
     fs::create_directories(dir);
     std::vector<fs::path> written;
@@ -431,3 +453,90 @@ inline std::string base64(const std::string &s) {
           "이미지 읽기 실패");
     return b;
 }
+// Markdown offsets refer to normalized UTF-8. Preserve all original bytes outside
+// each destination, including mixed line endings, angle brackets and image titles.
+struct MarkdownImages {
+    Json::Array linked;
+    std::vector<fs::path> created;
+    bool converted = false;
+    ~MarkdownImages() {
+        for (const auto &path : created) { std::error_code ec; fs::remove(path, ec); }
+    }
+    void committed() { created.clear(); }
+
+    static std::string embedFile(const fs::path &source, const std::string &ref) {
+        auto file = contained(source.parent_path(), ref);
+        auto ext = upper(file.extension().wstring());
+        if (ext != L".PNG" && ext != L".JPG" && ext != L".JPEG" && ext != L".JFIF" &&
+            ext != L".GIF" && ext != L".WEBP" && ext != L".BMP" && ext != L".SVG") return {};
+        auto bytes = readBytes(file, 20 * 1024 * 1024);
+        auto url = imageDataUrl(bytes, ext == L".SVG" ? ".svg" : imageExtension(bytes));
+        auto fragment = ref.find('#');
+        if (fragment != std::string::npos) url += ref.substr(fragment);
+        return url;
+    }
+
+    std::string extractFile(const fs::path &target, const std::string &url) {
+        static const std::map<std::string, std::string> types = {
+            {"data:image/png;base64", ".png"}, {"data:image/jpeg;base64", ".jpg"},
+            {"data:image/gif;base64", ".gif"}, {"data:image/webp;base64", ".webp"},
+            {"data:image/bmp;base64", ".bmp"}, {"data:image/svg+xml;base64", ".svg"}
+        };
+        auto comma = url.find(',');
+        if (comma == std::string::npos) return {};
+        auto it = types.find(url.substr(0, comma));
+        if (it == types.end()) return {};
+        auto fragment = url.find('#', comma);
+        auto bytes = base64(url.substr(comma + 1, fragment - comma - 1));
+        if (it->second != ".svg" && imageExtension(bytes) != it->second)
+            throw std::runtime_error("이미지 경로를 변환하지 못했습니다");
+        auto ref = "assets/" + hash(bytes) + it->second;
+        auto file = contained(target.parent_path(), ref);
+        if (fs::exists(file)) {
+            if (readBytes(file, 20 * 1024 * 1024) != bytes)
+                throw std::runtime_error("이미지 이름 충돌: 빈 폴더에 저장해주세요");
+        } else {
+            fs::create_directories(file.parent_path());
+            writeNew(file, bytes);
+            created.push_back(file);
+        }
+        if (fragment != std::string::npos) ref += url.substr(fragment);
+        return ref;
+    }
+
+    std::string prepare(const fs::path &source, const fs::path &target, const std::string &text,
+                        const Json &destinations, bool embed) {
+        if (destinations.array().empty()) return text;
+        std::string result;
+        size_t raw = 0, logical = 0;
+        auto advance = [&](double end) {
+            if (end < logical || end > text.size() || end != std::floor(end)) throw std::runtime_error("이미지 경로를 변환하지 못했습니다");
+            while (logical < end && raw < text.size()) {
+                if (text[raw++] == '\r' && raw < text.size() && text[raw] == '\n') ++raw;
+                ++logical;
+            }
+            if (logical != end) throw std::runtime_error("이미지 경로를 변환하지 못했습니다");
+        };
+        for (const auto &item : destinations.array()) {
+            auto start = raw;
+            advance(item["from"].num(-1));
+            result.append(text, start, raw - start);
+            start = raw;
+            advance(item["to"].num(-1));
+            const auto ref = item["url"].str();
+            std::string replacement;
+            if (!ref.empty()) {
+                if (embed) replacement = embedFile(source, ref);
+                if (replacement.empty()) linked.emplace_back(ref);
+            } else if (!embed && text.compare(start, 11, "data:image/") == 0) {
+                replacement = extractFile(target, text.substr(start, raw - start));
+            }
+            if (replacement.empty()) result.append(text, start, raw - start);
+            else { result += replacement; converted = true; }
+            checkDocumentSize(result.size());
+        }
+        result.append(text, raw);
+        checkDocumentSize(result.size());
+        return result;
+    }
+};

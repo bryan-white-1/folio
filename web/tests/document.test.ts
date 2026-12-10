@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { imageDestinations } from '../src/markdown-tree';
 import { DocumentModel, analyze, codeBlocks } from '../src/document';
 
 it('locates duplicate fenced blocks within containers without matching by content', () => {
@@ -7,6 +8,18 @@ it('locates duplicate fenced blocks within containers without matching by conten
   expect(blocks).toHaveLength(3);
   expect(blocks.map(b => text.slice(b.bodyFrom, b.bodyFrom + 1))).toEqual(['A', 'A', 'A']);
   expect(new Set(blocks.map(b => b.bodyFrom)).size).toBe(3);
+});
+
+it('locates only image destinations in UTF-8, preserving markup, titles and code', () => {
+  const text = [
+    '# 한글 😀', '![alt](<assets/사진 1.png> "title")', '![again][pic]', '[pic]: a\\(b\\).png',
+    '', '![pixel](data:image/png;base64,AA==)', '`![code](ignored.png)`', '[link](ignored.png)',
+    '![remote](https://example.com/pic.png)',
+  ].join('\n\n');
+  const bytes = new TextEncoder().encode(text);
+  expect(imageDestinations(text).map(({ from, to, url }) => [new TextDecoder().decode(bytes.slice(from, to)), url])).toEqual([
+    ['assets/사진 1.png', 'assets/사진 1.png'], ['a\\(b\\).png', 'a(b).png'], ['data:image/png;base64,AA==', undefined],
+  ]);
 });
 
 describe('Markdown outline', () => {

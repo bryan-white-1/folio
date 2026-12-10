@@ -62,11 +62,17 @@ struct App : DocumentState {
                            {"message", message},
                            {"buttons", buttons}}));
     }
-    void snapshot(std::function<void(Json)> done) {
+    ULONGLONG editorDeadline() const {
+        // Opening or scanning a near-limit Markdown document may outlast a small-file request.
+        auto text = std::get_if<std::string>(&current["text"].value);
+        auto length = text ? text->size() : 0;
+        return GetTickCount64() + 15000 + (length / (1024 * 1024)) * 2000;
+    }
+    void snapshot(std::function<void(Json)> done, bool forSave = false) {
         if (preview) { done(current); return; }
         auto id = guid();
-        snapshots.emplace(id, Pending{GetTickCount64() + 15000, std::move(done)});
-        post(Json::object({{"type", "snapshot"}, {"requestId", id}, {"documentId", documentId}}));
+        snapshots.emplace(id, Pending{editorDeadline(), std::move(done)});
+        post(Json::object({{"type", "snapshot"}, {"forSave", forSave}, {"embedImages", prefs["EmbedImages"]}, {"requestId", id}, {"documentId", documentId}}));
     }
     fs::path imageDocument() {
         return path.empty() ? dataDirectory() / L"drafts" / wide(assetId) / L"document.md" : path;
@@ -250,42 +256,41 @@ struct App : DocumentState {
                 bool sameFile = !path.empty() && same(path, target);
                 auto commit = [this, s, target, disk, sameFile, done] {
                     safe([&] {
-                        if (!(sameFile && !s["dirty"].boolean() && disk == fileHash)) {
-                            if (!sameFile && !textMode) {
-                                Json images = s["images"];
-                                Json::Array list = images.array();
-                                auto dir = imageDocument().parent_path() / L"assets";
-                                if (path.empty() && fs::exists(dir))
-                                    for (auto &entry : fs::directory_iterator(dir))
-                                        if (entry.is_regular_file())
-                                            list.push_back("assets/" +
-                                                           utf8(entry.path().filename().wstring()));
-                                copyImages(imageDocument(), target, list);
-                            }
-                            bool preserve = textMode || (!s["dirty"].boolean() && !original.empty());
-                            fileHash = saveDocument(target, textMode ? s["text"].str() : preserve ? original : s["text"].str(), newline,
-                                                    bom, disk, preserve);
+                        bool preserve = textMode || (!s["dirty"].boolean() && !original.empty());
+                        auto text = preserve && !textMode ? original : s["text"].str();
+                        MarkdownImages assets;
+                        const bool markdown = !textMode && markdownPath(target);
+                        const bool embed = prefs["EmbedImages"].boolean(true);
+                        if (markdown) text = assets.prepare(imageDocument(), target, text, s["destinations"], embed);
+                        if (!sameFile && !textMode) {
+                            Json::Array list = markdown ? assets.linked : s["images"].array();
+                            auto dir = imageDocument().parent_path() / L"assets";
+                            if (!embed && path.empty() && fs::exists(dir))
+                                for (auto &entry : fs::directory_iterator(dir))
+                                    if (entry.is_regular_file())
+                                        list.emplace_back("assets/" + utf8(entry.path().filename().wstring()));
+                            copyImages(imageDocument(), target, list);
                         }
+                        if (!sameFile || s["dirty"].boolean() || disk != fileHash || assets.converted)
+                            fileHash = saveDocument(target, text, newline, bom, disk, preserve);
+                        assets.committed();
                         path = target;
-                        if (s["dirty"].boolean() || original.empty()) {
-                            original = textMode ? s["text"].str() : normalize(s["text"].str());
-                            if (!textMode && newline == "\r\n") {
-                                std::string t;
-                                for (char c : original) {
-                                    if (c == '\n')
-                                        t += '\r';
-                                    t += c;
-                                }
-                                original = t;
+                        original = preserve ? text : normalize(text);
+                        if (!preserve && newline == "\r\n") {
+                            std::string t;
+                            for (char c : original) {
+                                if (c == '\n') t += '\r';
+                                t += c;
                             }
+                            original = std::move(t);
                         }
                         textMode = !markdownPath(path);
                         lastExternal = fileHash;
                         remember(prefs, path);
                         post(Json::object({{"type", "saved"},
-                                           {"text", s["text"]},
+                                           {"text", assets.converted ? normalize(text) : s["text"].str()}, {"converted", assets.converted},
                                            {"revision", s["revision"]},
-                                           {"name", utf8(path.filename().wstring())}, {"kind", textMode ? "text" : "markdown"}, {"fileText", original}, {"newline", newline},
+                                           {"name", utf8(path.filename().wstring())}, {"kind", textMode ? "text" : "markdown"}, {"fileText", textMode ? original : ""}, {"newline", newline},
                                            {"documentId", documentId}}));
                         if (current["revision"].num() == s["revision"].num())
                             current["dirty"] = false;
@@ -310,7 +315,7 @@ struct App : DocumentState {
                 else
                     commit();
             });
-        });
+        }, true);
     }
     void canLeave(std::function<void()> next) {
         snapshot([this, next](Json s) {
@@ -340,7 +345,7 @@ struct App : DocumentState {
         auto id = guid();
         post(Json::object({{"type", "reloadFile"}, {"documentId", documentId}, {"requestId", id},
                            {"expectedRevision", revision}, {"text", f.text}, {"bom", f.bom}, {"newline", f.newline}}));
-        snapshots.emplace(id, Pending{GetTickCount64() + 15000, [this, f = std::move(f)](Json result) {
+        snapshots.emplace(id, Pending{editorDeadline(), [this, f = std::move(f)](Json result) {
             busy = false;
             if (!result["applied"].boolean()) return;
             original = f.text; fileHash = lastExternal = f.fingerprint; newline = f.newline; bom = f.bom;
@@ -421,7 +426,7 @@ struct App : DocumentState {
                 }
             }
             if (!bytes.empty())
-                paths = importImages(imageDocument(), bytes);
+                paths = importImages(imageDocument(), bytes, prefs["EmbedImages"].boolean(true));
         } catch (const std::exception &e) {
             errorText = tr(e.what());
         }
@@ -590,7 +595,7 @@ struct App : DocumentState {
                 images(m, false);
             }
         } else if (type == "exportMarkdown") {
-            if (busy || preview || textMode || m["text"].str().size() > 10 * 1024 * 1024) return;
+            if (busy || preview || textMode) return;
             busy = true;
             safe([&] {
                 auto chosen = pick(true, false, (path.empty() ? std::wstring(L"document") : path.stem().wstring()) + L".plain.md");
@@ -600,8 +605,11 @@ struct App : DocumentState {
                     if (openFile) toast("열린 문서와 다른 경로로 내보내세요.");
                     else {
                         auto disk = fingerprint(*chosen);
-                        copyImages(imageDocument(), *chosen, m["images"]);
-                        saveDocument(*chosen, m["text"].str(), newline, bom, disk);
+                        MarkdownImages assets;
+                        auto text = assets.prepare(imageDocument(), *chosen, m["text"].str(), m["destinations"], prefs["EmbedImages"].boolean(true));
+                        copyImages(imageDocument(), *chosen, assets.linked);
+                        saveDocument(*chosen, text, newline, bom, disk);
+                        assets.committed();
                         toast("색상 없는 Markdown을 내보냈습니다.");
                     }
                 }
@@ -613,7 +621,7 @@ struct App : DocumentState {
                 toast(clipboard(wide(text), html) ? "선택한 셀을 복사했습니다"
                                                   : "클립보드를 사용할 수 없습니다");
         } else if (type == "hostPreferences") {
-            for (auto key : {"BodyLineHeight", "OutlineLineHeight", "DocumentAlignment", "FontFamily", "SidebarWidth", "Language", "Theme"})
+            for (auto key : {"EmbedImages", "BodyLineHeight", "OutlineLineHeight", "DocumentAlignment", "FontFamily", "SidebarWidth", "Language", "Theme"})
                 if (!m["preferences"][key].null())
                     prefs[key] = m["preferences"][key];
             normalizePreferences(prefs);
@@ -753,10 +761,11 @@ struct App : DocumentState {
                                                 CoString src, body;
                                                 a->get_Source(src.put());
                                                 a->get_WebMessageAsJson(body.put());
-                                                if (src.str().starts_with("https://folio.local/") &&
-                                                    body.str().size() <= 30 * 1024 * 1024) {
+                                                if (src.str().starts_with("https://folio.local/") && body.p) {
                                                     auto text = body.str();
-                                                    defer([this, text] {
+                                                    // JSON escaping can expand a valid document or its heading labels.
+                                                    if (text.size() > 12 * maxDocumentBytes) return S_OK;
+                                                    defer([this, text = std::move(text)] {
                                                         safe([&] { receive(Json::parse(text)); });
                                                     });
                                                 }

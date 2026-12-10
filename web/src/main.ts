@@ -40,6 +40,7 @@ import { removeCodeBlocks, selectedCodeBlocks, sourceCodeBlocks, sourceCodeRemov
 import { installImageClipboard } from './image-clipboard';
 import { RenderedSearch, renderedSearchPlugin } from './rendered-search';
 import { installNativeShell } from './native-shell';
+import { imageDestinations } from './markdown-tree';
 import { applyFontFamily } from './font-settings';
 import { tags } from '@lezer/highlight';
 import { documentKind, detectLanguage, languageExtension, languages, languageLabels, type TextLanguage } from './text-language';
@@ -471,7 +472,7 @@ async function exportWithoutColor() {
     const tr = ProseState.create({ doc }).tr.removeMark(0, doc.content.size, doc.type.schema.marks.folio_text_color);
     return ctx.get(serializerCtx)(tr.doc);
   });
-  if (bridge) { send({ type: 'exportMarkdown', text, images: analysis().images }); return; }
+  if (bridge) { send({ type: 'exportMarkdown', text, destinations: imageDestinations(text), images: analysis().images }); return; }
   const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob), link = document.createElement('a');
   link.href = url; link.download = ($('document-name').textContent ?? 'document.md').replace(/\.(md|markdown)$/i, '') + '.plain.md';
@@ -665,12 +666,19 @@ async function receive(packet: HostPacket) {
     case 'discardSession': sessions.delete(packet.id); imagePreview.discard(packet.id); break;
     case 'saved':
       if (packet.documentId !== documentId) return;
+      if (packet.converted) {
+        await settleComposition(); flushRendered();
+        if (model.revision === packet.revision) {
+          model.breakGroup(); model.change(packet.text, 'image-storage'); model.breakGroup();
+          refreshSource(); refreshRendered();
+        }
+      }
       model.markSaved(packet.text); $('document-name').textContent = packet.name;
       if (packet.kind && kind !== packet.kind) { await settleComposition(); flushRendered(); kind = packet.kind; model.preserveEndings = kind === 'text'; if (kind === 'text') { mode = 'source'; model.endings = (packet.fileText ?? packet.text).match(/\r\n|\r|\n/g) ?? []; model.newline = packet.newline ?? '\n'; model.revision++;  } model.markSaved(kind === 'text' ? packet.fileText ?? packet.text : packet.text); }
       if (!languageOverride) textLanguage = detectLanguage(packet.name);
       configureDocument(); publish(); toast(t('문서를 저장했습니다')); break;
     case 'snapshot':
-      await settleComposition(); flushRendered(); publish(); send({ type: 'snapshot', requestId: packet.requestId, ...snapshot(), mode, cursor: model.cursor }); break;
+      await settleComposition(); flushRendered(); publish(); send({ type: 'snapshot', requestId: packet.requestId, ...snapshot(), destinations: packet.forSave && kind === 'markdown' ? imageDestinations(model.text, packet.embedImages === true) : undefined, mode, cursor: model.cursor }); break;
     case 'jump': await jump(packet.id); break;
     case 'theme': document.documentElement.dataset.theme = packet.value; refreshDiagrams(); break;
     case 'configuration': {
@@ -696,7 +704,7 @@ async function receive(packet: HostPacket) {
       const target = pendingImage.target; pendingImage = null;
       if (packet.error) { toast(packet.error); break; }
       const paths = packet.paths as unknown;
-      if (!Array.isArray(paths) || !paths.length || paths.length > 16 || !paths.every(path => typeof path === 'string' && /^assets\/[a-zA-Z0-9_-]+\.(png|jpe?g|gif|webp|bmp)$/.test(path))) break;
+      if (!Array.isArray(paths) || !paths.length || paths.length > 16 || !paths.every(path => typeof path === 'string' && (/^assets\/[a-zA-Z0-9_-]+\.(png|jpe?g|gif|webp|bmp)$/.test(path) || /^data:image\/(?:png|jpeg|gif|webp|bmp);base64,[A-Za-z0-9+/]+={0,2}$/.test(path)))) break;
       await prepareFormat();
       if (!restoreFormat(target)) break;
       model.breakGroup();

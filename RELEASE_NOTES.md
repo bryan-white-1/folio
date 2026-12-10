@@ -1,4 +1,14 @@
-Updated: 2026-11-27 09:03 KST (UTC+09:00)
+Updated: 2026-12-10 10:10 KST (UTC+09:00)
+
+# Folio 0.2.14 — Embedded images in Markdown
+
+- Share a Markdown document and its local images as one file. **Settings → Embed images in Markdown** is enabled by default, including after an upgrade.
+- Save an existing document to embed its linked local images. Turn the setting off and save to extract embedded images into an adjacent `assets` folder. PNG data is preserved in both directions.
+- Open and save UTF-8 documents up to 50 MiB, including embedded image data.
+
+Windows x64 downloads include the online MSI, portable ZIP, SHA-256 checksums and MSI manifest. Close Folio before upgrading. The MSI downloads WebView2 if needed. Packages are unsigned.
+
+[Changes since 0.2.13](https://github.com/bryan-white-1/folio/compare/v0.2.13...v0.2.14)
 
 # Folio 0.2.13 — Faster typing in large Markdown files
 
