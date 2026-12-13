@@ -5,6 +5,7 @@
 #include <fstream>
 constexpr UINT DispatchMessageId = WM_APP + 2;
 #include "workspace.h"
+#include "word-export.h"
 struct App : DocumentState {
     Activation &broker;
     HWND hwnd = nullptr;
@@ -16,6 +17,7 @@ struct App : DocumentState {
     std::map<std::string, DocumentState> documents;
     std::vector<std::string> tabOrder;
     fs::path workspaceRoot;
+    std::unique_ptr<WordExport> wordExport;
     std::function<void()> loaded;
     ULONGLONG loadDeadline = 0;
     std::wstring startup;
@@ -198,7 +200,7 @@ struct App : DocumentState {
         if (workspaceRoot.empty()) workspaceRoot = path.parent_path();
         load(original, false, std::move(afterLoad)); recovery();
     }
-    std::optional<fs::path> pick(bool save, bool image = false, const std::wstring &suggestedName = {}) {
+    std::optional<fs::path> pick(bool save, bool image = false, const std::wstring &suggestedName = {}, bool word = false) {
         Com<IFileDialog> dialog;
         if (save)
             hrcheck(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
@@ -212,15 +214,16 @@ struct App : DocumentState {
         COMDLG_FILTERSPEC docs[] = {{docLabel.c_str(), L"*.*"}, {allLabel.c_str(), L"*.*"}};
         COMDLG_FILTERSPEC openFiles[] = {{allLabel.c_str(), L"*.*"}, {imageLabel.c_str(), L"*.png;*.jpg;*.jpeg;*.jfif;*.gif;*.webp;*.svg"}};
         COMDLG_FILTERSPEC images[] = {{imageLabel.c_str(), L"*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp"}};
-        dialog->SetTitle(wide(tr(save ? "다른 이름으로 저장" : image ? "이미지 삽입" : "열기")).c_str());
+        COMDLG_FILTERSPEC wordFiles[] = {{L"Microsoft Word (*.docx)", L"*.docx"}};
+        dialog->SetTitle(wide(tr(word ? "Word 문서로 내보내기…" : save ? "다른 이름으로 저장" : image ? "이미지 삽입" : "열기")).c_str());
         dialog->SetOkButtonLabel(wide(tr(save ? "저장" : "열기")).c_str());
-        dialog->SetFileTypes(image ? 1 : 2, image ? images : save ? docs : openFiles);
+        dialog->SetFileTypes(word || image ? 1 : 2, word ? wordFiles : image ? images : save ? docs : openFiles);
         DWORD options;
         dialog->GetOptions(&options);
         dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR |
                            (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
         if (save) {
-            dialog->SetDefaultExtension(textMode ? L"txt" : L"md");
+            dialog->SetDefaultExtension(word ? L"docx" : textMode ? L"txt" : L"md");
             dialog->SetFileName(!suggestedName.empty() ? suggestedName.c_str() : path.empty() ? wide(tr(textMode ? "새 문서.txt" : "새 문서.md")).c_str() : path.filename().c_str());
         }
         if (!path.empty()) {
@@ -463,7 +466,18 @@ struct App : DocumentState {
                 arg = utf8((path.parent_path() / target).lexically_normal().wstring());
                 name = "openPath";
             }
-            if (name == "save" || name == "saveAs")
+            if (name == "exportWord") {
+                if (!preview && !textMode && !wordExport) {
+                    auto chosen = pick(true, false, (path.empty() ? std::wstring(L"document") : path.stem().wstring()) + L".docx", true);
+                    if (chosen) {
+                        if (upper(chosen->extension().wstring()) != L".DOCX") throw std::runtime_error("Word 문서는 .docx 확장자로 저장하세요.");
+                        ensureWordTarget(*chosen);
+                        wordExport = std::make_unique<WordExport>(*chosen, imageDocument(), documentId);
+                        post(Json::object({{"type", "exportWord"}, {"documentId", documentId}, {"requestId", wordExport->id}}));
+                    }
+                } else if (wordExport) toast("Word 문서를 내보내는 중입니다.");
+                busy = false;
+            } else if (name == "save" || name == "saveAs")
                 save(name == "saveAs", [this](bool) { busy = false; });
             else if (name == "new" || name == "newText" || name == "open" || name == "openPath") {
                 snapshot([this, name, arg, line](Json) { safe([&] {
@@ -528,6 +542,43 @@ struct App : DocumentState {
                 busy = false;
         });
     }
+    void ensureWordTarget(const fs::path &target) {
+        if (!path.empty() && same(path, target)) throw std::runtime_error("열린 문서와 다른 경로로 내보내세요.");
+        for (auto &[id, doc] : documents)
+            if (!doc.path.empty() && same(doc.path, target)) throw std::runtime_error("열린 문서와 다른 경로로 내보내세요.");
+    }
+    void receiveWord(const Json &m) {
+        const auto id = m["requestId"].str();
+        if (!wordExport || wordExport->id != id || wordExport->document != m["documentId"].str()) return;
+        wordExport->touched = GetTickCount64();
+        const auto op = m["op"].str();
+        if (op == "heartbeat") return;
+        Json reply = Json::object({{"type", "wordReply"}, {"requestId", id}, {"sequence", m["sequence"]}});
+        try {
+            if (op == "image") {
+                // Use the original document's asset directory even after a tab switch.
+                try { reply["data"] = MarkdownImages::embedFile(wordExport->source, m["path"].str()); }
+                catch (const std::exception &) { reply["data"] = ""; }
+            } else if (op == "chunk") wordExport->append(m["offset"].num(-1), m["data"].str());
+            else if (op == "finish") {
+                ensureWordTarget(wordExport->target);
+                wordExport->commit(m["size"].num(-1));
+                auto message = tr("Word 문서를 내보냈습니다.") + " " + utf8(wordExport->target.filename().wstring());
+                wordExport.reset();
+                auto warnings = m["warnings"].str();
+                if (warnings.empty()) toast(message);
+                else ask("Word 문서 내보내기", message + "\n\n" + warnings, {"확인"}, [](int) {});
+            } else if (op == "abort") {
+                wordExport.reset();
+                error(m["message"].str());
+            } else return;
+        } catch (const std::exception &e) {
+            wordExport.reset();
+            reply["error"] = tr(e.what());
+            error(e.what());
+        }
+        post(reply);
+    }
     void receive(Json m) {
         auto type = m["type"].str();
         if (type == "ready") {
@@ -544,6 +595,7 @@ struct App : DocumentState {
             }
             return;
         }
+        if (type == "wordExport") { receiveWord(m); return; }
         if (type == "listFolder") { listFolder(m); return; }
         if (type == "loaded" && m["documentId"].str() == documentId) {
             loadDeadline = 0; auto next = std::move(loaded); loaded = {}; if (next) next(); else busy = false; return;
@@ -792,6 +844,7 @@ struct App : DocumentState {
                                                     (kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED &&
                                                      kind != COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED))
                                                     return S_OK;
+                                                wordExport.reset();
                                                 recovery();
                                                 ready = false;
                                                 defer([this] {
@@ -823,6 +876,9 @@ struct App : DocumentState {
     }
     void tick() {
         auto now = GetTickCount64();
+        if (wordExport && now - wordExport->touched > 300000) {
+            wordExport.reset(); error("편집기 응답 시간이 초과되었습니다. 문서는 유지됩니다.");
+        }
         if (loadDeadline && now > loadDeadline) { loadDeadline = 0; loaded = {}; busy = false; error("편집기 응답 시간이 초과되었습니다. 문서는 유지됩니다."); }
         for (auto it = snapshots.begin(); it != snapshots.end();) {
             if (now > it->second.expires) {

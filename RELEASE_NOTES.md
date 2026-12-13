@@ -1,4 +1,15 @@
-Updated: 2026-12-10 10:10 KST (UTC+09:00)
+Updated: 2026-12-14 08:27 KST (UTC+09:00)
+
+# Folio 0.2.15 — Word export and refreshed menus
+
+- In a Markdown tab, select **More → Export to Word…** to save the current edits as a .docx. Headings, lists, tables and text formatting remain editable in Word.
+- Embedded and local images travel with the document. Mermaid diagrams include a vector image and a PNG fallback. A missing image or invalid diagram is reported with its Markdown line.
+- The **More** menu groups document, export and view commands. Use the arrow keys to navigate and Esc to close the menu.
+- A folded page with an M marks Markdown files. The file tree, tabs and recent files share the same icons. Long names keep their extensions visible.
+
+Windows x64 downloads include the online MSI, portable ZIP, SHA-256 checksums and MSI manifest. Close Folio before upgrading. The MSI downloads WebView2 if needed. Packages are unsigned.
+
+[Changes since 0.2.14](https://github.com/bryan-white-1/folio/compare/v0.2.14...v0.2.15)
 
 # Folio 0.2.14 — Embedded images in Markdown
 

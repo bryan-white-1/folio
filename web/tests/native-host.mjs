@@ -57,14 +57,14 @@ try {
   assert.equal(await readFile(doc, 'utf8'), '# 외부 수정\n'); assert.equal((await state()).dirty, true); tests.push('External conflict cancel preserves both versions');
   await packet({ type: 'command', name: 'save' }); await page.getByRole('button', { name: '덮어쓰기', exact: true }).click();
   await waitFor(async () => (await readFile(doc, 'utf8')).includes('복구할 내용') && !(await state()).dirty, 'Conflict overwrite failed');
-  await page.getByRole('button', { name: '설정 · Configuration' }).click(); await page.locator('#host-body-spacing').fill('1.50'); await page.locator('#host-body-spacing').dispatchEvent('input');
+  await page.getByRole('button', { name: '설정' }).click(); await page.locator('#host-body-spacing').fill('1.50'); await page.locator('#host-body-spacing').dispatchEvent('input');
   await page.locator('#host-font-family').fill('Batang');
   await waitFor(async () => (await page.locator('.ProseMirror').evaluate(e => getComputedStyle(e).fontFamily)).includes('Batang'), 'Font preview failed');
   await page.getByRole('button', { name: '취소', exact: true }).click(); await waitFor(async () => (await page.locator('.ProseMirror').evaluate(e => getComputedStyle(e).lineHeight)) === '29.25px', 'Settings cancel failed');
   assert(!(await page.locator('.ProseMirror').evaluate(e => getComputedStyle(e).fontFamily)).includes('Batang'));
-  await page.getByRole('button', { name: '설정 · Configuration' }).click(); await page.locator('#host-body-spacing').fill('1.50'); await page.locator('#host-body-spacing').dispatchEvent('input'); await page.locator('.host-dialog').getByRole('button', { name: '저장', exact: true }).click();
+  await page.getByRole('button', { name: '설정' }).click(); await page.locator('#host-body-spacing').fill('1.50'); await page.locator('#host-body-spacing').dispatchEvent('input'); await page.locator('.host-dialog').getByRole('button', { name: '저장', exact: true }).click();
   await waitFor(async () => JSON.parse(await readFile(path.join(profile, 'settings.json'), 'utf8')).BodyLineHeight === 1.5, 'Settings save failed'); tests.push('Settings preview / cancel / persistence');
-  await page.getByRole('button', { name: '설정 · Configuration' }).click(); await page.locator('#host-font-family').fill('Batang');
+  await page.getByRole('button', { name: '설정' }).click(); await page.locator('#host-font-family').fill('Batang');
   await page.locator('.host-dialog').getByRole('button', { name: '저장', exact: true }).click();
   await waitFor(async () => JSON.parse(await readFile(path.join(profile, 'settings.json'), 'utf8')).FontFamily === 'Batang', 'Font save failed');
   await page.getByRole('tab', { name: '원문', exact: true }).click();
@@ -84,7 +84,7 @@ try {
   const embeddedText = await readFile(doc, 'utf8');
   const dataUrl = embeddedText.match(/data:image\/png;base64,[A-Za-z0-9+/=]+/)[0];
   async function setEmbedding(value) {
-    await page.getByRole('button', { name: '설정 · Configuration' }).click();
+    await page.getByRole('button', { name: '설정' }).click();
     await page.locator('#host-embed-images').setChecked(value);
     await page.locator('.host-dialog').getByRole('button', { name: '저장', exact: true }).click();
     await waitFor(async () => JSON.parse(await readFile(path.join(profile, 'settings.json'), 'utf8')).EmbedImages === value, 'Image setting persistence');
@@ -100,7 +100,12 @@ try {
   const other = path.join(profile, '전달 문서.md'); await writeFile(other, '# 전달 성공\n');
   const forwarded = spawn(path.join(payload, 'Folio.exe'), [other], { env, windowsHide: true, stdio: 'ignore' });
   assert.equal((await once(forwarded, 'exit'))[0], 0); await waitFor(async () => (await state()).text.startsWith('# 전달 성공'), 'Single instance forwarding failed'); tests.push('Same-user pipe / Korean path / single instance activation');
-  await page.getByRole('button', { name: '최근 문서', exact: true }).click(); await page.getByRole('textbox', { name: '최근 문서 검색' }).fill('한글 공백'); await page.locator('.host-recent-list').getByRole('option').dblclick(); await waitFor(async () => (await state()).text.includes('복구할 내용'), 'Recent open failed'); tests.push('Recent search / open / full path');
+  const openOptions = page.locator('#host-open-options');
+  if (await openOptions.isVisible()) {
+    await openOptions.click();
+    await page.getByRole('menuitem', { name: '최근 문서' }).click();
+  } else await page.getByRole('button', { name: '최근 문서', exact: true }).click();
+  await page.getByRole('textbox', { name: '최근 문서 검색' }).fill('한글 공백'); await page.locator('.host-recent-list').getByRole('option').dblclick(); await waitFor(async () => (await state()).text.includes('복구할 내용'), 'Recent open failed'); tests.push('Recent search / open / full path');
   await page.getByRole('tab', { name: '원문', exact: true }).click(); await page.locator('.cm-content').click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText('\n재시작 복구');
   await waitFor(async () => JSON.parse(await readFile(path.join(profile, 'recovery.json'), 'utf8')).Text.includes('재시작 복구'), 'Recovery missing before crash');
   const exit = once(child, 'exit'); child.kill(); await exit; await browser.close().catch(() => {});

@@ -1,8 +1,27 @@
 import { t, uiHtml } from './i18n';
-import { actionIcon, fileIcon } from './workspace-icons';
+import { actionIcon, fileIcon, folderIcon } from './workspace-icons';
 type Packet = { type: string; [key: string]: any };
 type Tab = { id: string; path: string; name: string; kind: string; dirty: boolean; external: boolean; externalVersion: string };
 type Entry = { path: string; name: string; directory: boolean; link: boolean };
+
+function fileLabel(name: string, parent = '') {
+  const label = document.createElement('span');
+  label.className = 'file-name';
+  // Keep the extension and common language suffixes visible on long sibling tabs.
+  const suffix = name.match(/(?:_(?:en|ko))?\.[a-z0-9]{1,9}$/i);
+  const split = suffix?.index || name.length;
+  const stem = document.createElement('span');
+  stem.className = 'file-stem';
+  stem.textContent = name.slice(0, split);
+  label.append(stem, name.slice(split));
+  if (parent) {
+    const folder = document.createElement('span');
+    folder.className = 'file-parent';
+    folder.textContent = ' — ' + parent;
+    label.append(folder);
+  }
+  return label;
+}
 
 export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) {
   const command = (name: string, path = '') => send({ type: 'command', name, path });
@@ -17,6 +36,8 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
   }
   const prev = navButton('이전 탭', 'previous');
   const next = navButton('다음 탭', 'next');
+  prev.title = t('이전 탭으로 초점 이동 · Enter로 열기');
+  next.title = t('다음 탭으로 초점 이동 · Enter로 열기');
   const toggle = navButton('열린 파일 목록', 'down');
   const list = document.createElement('div'); list.id = 'open-file-list'; list.hidden = true;
   list.setAttribute('role', 'menu'); list.setAttribute('aria-label', t('열린 파일 목록'));
@@ -31,7 +52,8 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
   const sidebar = shell.querySelector<HTMLElement>('.host-sidebar')!;
   const outline = document.createElement('div'); outline.className = 'outline-pane';
   for (const node of [...sidebar.children]) if (node.tagName !== 'FOOTER') outline.append(node);
-  const chooser = document.createElement('div'); chooser.className = 'sidebar-chooser'; chooser.innerHTML = uiHtml('<button data-pane="files">파일</button><button data-pane="outline">목차</button>');
+  const chooser = document.createElement('div'); chooser.className = 'sidebar-chooser';
+  chooser.innerHTML = uiHtml(`<button data-pane="files">${actionIcon('folders')}파일</button><button data-pane="outline">${actionIcon('outline')}목차</button>`);
   const files = document.createElement('div'); files.className = 'folder-pane';
   files.innerHTML = uiHtml(`<div class="folder-actions"><button data-folder="openFolder" title="폴더 열기">폴더 열기</button><button data-folder="refresh" title="새로고침" aria-label="새로고침">${actionIcon('refresh')}</button><button data-folder="reveal" title="현재 파일 위치" aria-label="현재 파일 위치">${actionIcon('reveal')}</button></div><button class="folder-root"></button><input class="folder-filter" aria-label="표시된 파일 필터" placeholder="표시된 파일 필터"><label class="folder-excluded"><input type="checkbox">제외 폴더 표시</label><div class="folder-tree" role="tree" aria-label="프로젝트 파일"></div>`);
   sidebar.prepend(chooser, files, outline);
@@ -75,10 +97,16 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
       for (const entry of data.entries) {
         if (query && !entry.directory && !entry.name.toLocaleLowerCase().includes(query)) continue;
         const row = document.createElement('div'); row.className = 'file-tree-row'; row.setAttribute('role', 'treeitem'); row.setAttribute('aria-level', String(depth + 1)); row.tabIndex = 0; row.dataset.path = entry.path; row.title = entry.path;
-        row.style.paddingLeft = `${10 + depth * 15}px`; row.setAttribute('aria-selected', String(equal(selectedPath || currentPath, entry.path)));
+        row.style.paddingLeft = `${4 + depth * 15}px`;
+        row.setAttribute('aria-selected', String(equal(selectedPath || currentPath, entry.path)));
+        row.classList.toggle('current-file', equal(currentPath, entry.path));
+        row.setAttribute('aria-label', entry.name);
         const open = expanded.has(entry.path);
         const caret = document.createElement('span'); caret.className = 'file-caret'; caret.setAttribute('aria-hidden', 'true');
-        const label = document.createElement('span'); label.textContent = entry.name; row.append(caret, label);
+        const icon = entry.directory ? folderIcon(open, entry.link) : fileIcon(entry.name);
+        const label = entry.directory ? document.createElement('span') : fileLabel(entry.name);
+        if (entry.directory) { label.className = 'folder-name'; label.textContent = entry.name; }
+        row.append(caret, icon, label);
         const toggle = () => { if (!entry.directory || entry.link) return; if (expanded.has(entry.path)) expanded.delete(entry.path); else { expanded.add(entry.path); request(entry.path); } render(); };
         if (entry.directory && !entry.link) {
           row.setAttribute('aria-expanded', String(open));
@@ -86,10 +114,8 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
           caret.onclick = e => { e.stopPropagation(); row.focus(); toggle(); };
           caret.ondblclick = e => e.stopPropagation();
         } else if (entry.directory && entry.link) {
-          caret.innerHTML = actionIcon('link');
           row.title += '\n' + t('연결 폴더는 순환 탐색 방지를 위해 펼치지 않습니다.');
         }
-        if (!entry.directory) caret.append(fileIcon(entry.name));
         const activate = () => { if (entry.directory) toggle(); else command('openPath', entry.path); };
         row.onclick = () => { selectedPath = entry.path; tree.querySelectorAll<HTMLElement>('[data-path]').forEach(r => r.setAttribute('aria-selected', String(r === row))); };
         row.ondblclick = activate; row.oncontextmenu = e => { e.preventDefault(); command('copySelectedPath', entry.path); };
@@ -180,8 +206,10 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
       const select = document.createElement('button'); select.className = 'tab-select'; select.setAttribute('role', 'tab'); select.setAttribute('aria-selected', String(item.id === currentId)); select.tabIndex = item.id === currentId ? 0 : -1;
       const duplicate = entries.filter(x => x.name.toLocaleLowerCase() === item.name.toLocaleLowerCase()).length > 1;
       const parent = item.path.split(/[\\/]/).slice(-2, -1)[0] ?? '';
-      const filename = document.createElement('span'); filename.className = 'tab-name';
-      filename.textContent = duplicate && parent ? `${item.name} — ${parent}` : item.name;
+      const filename = fileLabel(item.name, duplicate ? parent : '');
+      filename.classList.add('tab-name');
+      const fileTitle = filename.textContent + (item.dirty ? ' ●' : '');
+      select.setAttribute('aria-label', fileTitle + (item.external ? ' ⚠' : ''));
       select.append(fileIcon(item.name, item.kind), filename);
       if (item.dirty) select.append('●');
       if (item.external) select.append('⚠');
@@ -197,6 +225,7 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
       const option = document.createElement('button'); option.tabIndex = -1; option.dataset.fileId = item.id;
       option.setAttribute('role', 'menuitemradio'); option.setAttribute('aria-checked', String(item.id === currentId));
       option.title = item.path || item.name;
+      option.setAttribute('aria-label', fileTitle);
       option.append(fileIcon(item.name, item.kind), filename.cloneNode(true));
       if (item.dirty) option.append('●');
       option.onclick = () => { showMenu(false); toggle.focus(); command('activateTab', item.id); };
@@ -220,13 +249,19 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
     if (packet.type === 'hostState') {
       shell.querySelector<HTMLButtonElement>('[data-host-command="save"]')!.disabled = packet.kind === 'image';
       const changedDocument = currentId !== packet.documentId;
+      const pathChanged = !equal(currentPath, packet.path ?? '');
+      if (changedDocument || pathChanged) selectedPath = '';
       entries = packet.tabs ?? []; currentId = packet.documentId ?? ''; currentPath = packet.path ?? ''; renderTabs(changedDocument);
       if (packet.root !== root) { root = packet.root ?? ''; expanded.clear(); reset(); }
       if (packet.kind === 'text' || packet.kind === 'image') {
         outline.querySelector<HTMLElement>('#host-empty')!.textContent = packet.kind === 'image' ? t('이미지에는 목차가 없습니다.') : t('Text 파일에는 목차가 없습니다.');
         if (changedDocument && pane === 'outline') selectPane('files');
       }
-      tree.querySelectorAll<HTMLElement>('[data-path]').forEach(row => row.classList.toggle('current-file', equal(row.dataset.path!, currentPath)));
+      if (changedDocument || pathChanged) tree.querySelectorAll<HTMLElement>('[data-path]').forEach(row => {
+        const current = equal(row.dataset.path!, currentPath);
+        row.classList.toggle('current-file', current);
+        row.setAttribute('aria-selected', String(current));
+      });
     } else if (packet.type === 'folderRoot') { root = packet.root; expanded.clear(); reset(); selectPane('files'); }
     else if (packet.type === 'folderEntries' && equal(packet.root, root) && pending.get(packet.path) === packet.requestId) { pending.delete(packet.path); cache.set(packet.path, { entries: packet.entries, error: packet.error }); render(); }
   };

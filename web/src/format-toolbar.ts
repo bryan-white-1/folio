@@ -29,6 +29,7 @@ export class FormatToolbar<T> {
   private headingButton = document.getElementById('heading-picker') as HTMLButtonElement;
   private colorButton = document.getElementById('color-picker') as HTMLButtonElement;
   private insertButton = document.querySelector<HTMLButtonElement>('[data-command="table"]')!;
+  private options = document.getElementById('insert-options') as HTMLButtonElement;
   private panel = document.createElement('div');
   private target: T | null = null;
   private anchor: HTMLElement | null = null;
@@ -43,11 +44,18 @@ export class FormatToolbar<T> {
     this.colorButton.setAttribute('aria-controls', this.panel.id);
     this.colorButton.onmousedown = e => e.preventDefault();
     this.colorButton.onclick = () => void this.open('color', this.colorButton);
-    this.insertButton.setAttribute('aria-haspopup', 'dialog');
+    for (const button of [this.insertButton, this.options]) {
+      button.setAttribute('aria-controls', this.panel.id);
+      button.setAttribute('aria-expanded', 'false');
+      button.onmousedown = e => e.preventDefault();
+    }
+    this.options.onclick = () => void this.open('tools', this.options);
+    this.options.onkeydown = e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); void this.open('tools', this.options); }
+    };
     this.headingButton.onmousedown = e => e.preventDefault();
     this.headingButton.onclick = () => void this.open('heading', this.headingButton);
-    this.insertButton.onmousedown = e => e.preventDefault();
-    this.insertButton.onclick = () => void this.open('insert', this.insertButton);
+    this.insertButton.onclick = () => void this.open(this.actions.status().table ? 'context' : 'insert', this.insertButton);
     this.panel.addEventListener('keydown', e => this.menuKeys(e));
     document.addEventListener('pointerdown', e => {
       if (!this.panel.hidden && !this.panel.contains(e.target as Node) && !this.anchor?.contains(e.target as Node)) this.close(false);
@@ -67,15 +75,21 @@ export class FormatToolbar<T> {
     if (focus) this.actions.focus();
   }
   update() {
-    const { heading, color, canInsert } = this.actions.status();
+    const { heading, color, canInsert, table } = this.actions.status();
     this.colorButton.style.setProperty('--text-color', color.mixed ? 'var(--muted)' : color.color ?? 'currentColor');
     this.colorButton.dataset.mixed = String(color.mixed);
     this.colorButton.title = t('글자색') + ' · ' + (color.mixed ? t('혼합') : color.color ?? t('기본색'));
     this.headingButton.disabled = !heading.enabled;
     this.headingButton.title = heading.reason || t('본문·제목 선택 (제목 Ctrl+1–6 · 본문 Ctrl+Alt+0 · 기존 Ctrl+Alt+1–6 지원)');
     this.headingButton.querySelector('span')!.textContent = !heading.enabled ? t('서식') : heading.level === null ? t('혼합') : heading.level ? tr`제목 ${heading.level}` : t('본문');
-    this.insertButton.disabled = !canInsert;
-    this.insertButton.title = canInsert ? t('표 삽입 · 행과 열 선택') : t('표 밖의 문단에서 표를 삽입하세요');
+    this.insertButton.disabled = !table && !canInsert;
+    this.insertButton.title = table ? t('표 편집 (Shift+F10)') : canInsert ? t('표 삽입 · 행과 열 선택') : t('표 밖의 문단에서 표를 삽입하세요');
+    const popup = table ? 'menu' : 'dialog';
+    if (this.insertButton.getAttribute('aria-haspopup') !== popup) {
+      this.insertButton.setAttribute('aria-haspopup', popup);
+      this.insertButton.setAttribute('aria-label', table ? t('표 편집') : t('표 삽입'));
+      this.insertButton.textContent = table ? t('표 편집') + ' ⌄' : '▦';
+    }
     this.schedulePosition();
   }
   private schedulePosition() {
@@ -84,6 +98,9 @@ export class FormatToolbar<T> {
   }
   private position() {
     if (this.panel.hidden || !this.anchor) return;
+    if (this.anchor instanceof HTMLButtonElement && !this.anchor.getClientRects().length) {
+      this.close(true); return;
+    }
     const a = this.anchor.getBoundingClientRect();
     const x = this.positionPoint?.x ?? a.left;
     const y = this.positionPoint?.y ?? a.bottom + 7;
@@ -92,7 +109,8 @@ export class FormatToolbar<T> {
     this.panel.style.left = `clamp(8px, ${x}px, calc(100vw - ${this.panel.offsetWidth + 8}px))`;
     this.panel.style.top = `clamp(8px, ${y}px, calc(100vh - ${h + 8}px))`;
   }
-  async open(kind: 'heading' | 'insert' | 'context' | 'color', anchor?: HTMLElement, point?: { x: number; y: number }) {
+  async open(kind: 'heading' | 'insert' | 'context' | 'color' | 'tools', anchor?: HTMLElement, point?: { x: number; y: number }) {
+    if (anchor && anchor === this.anchor) { this.close(true); return; }
     const token = ++this.pendingOpen;
     await this.actions.prepare();
     if (token !== this.pendingOpen) return;
@@ -106,10 +124,22 @@ export class FormatToolbar<T> {
     this.positionPoint = point ?? null; this.target = this.actions.capture();
     this.panel.replaceChildren(); this.panel.hidden = false;
     this.panel.setAttribute('role', kind === 'insert' || kind === 'color' ? 'dialog' : 'menu');
-    this.panel.setAttribute('aria-label', kind === 'color' ? t('글자색') : kind === 'heading' ? t('본문·제목 선택') : kind === 'insert' ? t('표 크기 선택') : t('표 편집 메뉴'));
+    this.panel.setAttribute('aria-label', kind === 'color' ? t('글자색') : kind === 'heading' ? t('본문·제목 선택') : kind === 'insert' ? t('표 크기 선택') : kind === 'tools' ? t('삽입 메뉴') : t('표 편집 메뉴'));
+    this.panel.classList.toggle('tools-popover', kind === 'tools');
     this.panel.classList.toggle('insert-popover', kind === 'insert');
     this.panel.classList.toggle('color-popover', kind === 'color');
-    if (kind === 'color') this.colorForm(status.color);
+    if (kind === 'tools') {
+      for (const button of document.querySelectorAll<HTMLButtonElement>('.insert-tools button')) {
+        if (button === this.insertButton && status.table) continue;
+        const option = this.item(button.getAttribute('aria-label')!, () => {
+          this.close(true);
+          if (button === this.insertButton) void this.open('insert', this.options);
+          else button.click();
+        });
+        option.disabled = button.disabled;
+        option.title = button.title;
+      }
+    } else if (kind === 'color') this.colorForm(status.color);
     else if (kind === 'heading') {
       for (let level = 0; level <= 6; level++) {
         const b = this.item(level ? tr`제목 ${level}` : t('본문'), () => {

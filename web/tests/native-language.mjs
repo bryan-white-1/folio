@@ -69,7 +69,7 @@ try {
     await launch(); await page.getByRole('button', { name: '복구', exact: true }).click();
     await waitFor(async () => (await state()).text === before.text, 'Localized recovery lost content');
     assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
-    await page.getByRole('button', { name: '설정 · Configuration', exact: true }).click();
+    await page.getByRole('button', { name: '설정', exact: true }).click();
     await page.locator('#host-language').selectOption('en'); await page.getByRole('button', { name: '취소', exact: true }).click();
     assert.equal(JSON.parse(await readFile(path.join(profile, 'settings.json'), 'utf8')).Language, 'ko');
     pass('Explicit app language overrides installer; restart recovery and settings cancellation preserve data');

@@ -1,4 +1,5 @@
 #include "../../src/Folio.Native/platform.h"
+#include "../../src/Folio.Native/word-export.h"
 #include <iostream>
 void require(bool value, const char *message) {
   if (!value)
@@ -35,6 +36,25 @@ int main() {
     require(doc.bom && doc.newline == "\r\n", "Encoding detection");
     saveDocument(file, doc.text, doc.newline, doc.bom, doc.fingerprint, true);
     require(readBytes(file) == original, "Untouched mixed newline bytes");
+    auto wordPath = root / L"보고서.docx";
+    {
+      WordExport job(wordPath, file, "doc1");
+      job.append(0, "UEsDBA==");
+      rejects([&] { job.append(0, "YQ=="); });
+      rejects([&] { job.commit(5); });
+      job.append(4, "YQ==");
+      job.commit(5);
+    }
+    require(readBytes(wordPath) == std::string("PK\x03\x04") + "a", "Binary chunks retain order");
+    fs::path staged;
+    {
+      WordExport job(wordPath, file, "doc1");
+      staged = job.temporary;
+      job.append(0, "UEsDBA==");
+      atomicWrite(wordPath, "external change");
+      rejects([&] { job.commit(4); });
+    }
+    require(!fs::exists(staged) && readBytes(wordPath) == "external change", "Word conflict cleans up staging");
     saveDocument(file, "# 수정\n본문\n", doc.newline, doc.bom,
                  fingerprint(file));
     require(readBytes(file) == "\xef\xbb\xbf# 수정\r\n본문\r\n",

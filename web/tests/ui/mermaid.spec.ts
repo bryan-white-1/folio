@@ -15,7 +15,12 @@ test('reference flowchart, themes, zoom and mode changes preserve the document',
   const card = page.locator('.mermaid-card'); await expect(card).toHaveAttribute('data-state', 'ready');
   await expect(card.locator('svg')).toBeVisible(); await expect(card.locator('svg')).toContainText('Excel 업로드');
   await expect(card.locator('foreignObject')).toHaveCount(0);
-  await expect(card.locator('.node rect').first()).toHaveCSS('fill', 'rgb(255, 255, 255)');
+  const box = card.locator('.node rect').first();
+  await expect(box).toHaveCSS('fill', 'rgb(237, 236, 253)');
+  await expect(box).toHaveCSS('stroke', 'rgb(147, 112, 219)');
+  await expect(box).toHaveCSS('filter', /drop-shadow/);
+  await expect(card.locator('.flowchart-link').first()).toHaveCSS('stroke', 'rgb(51, 51, 51)');
+  await expect(card.locator('marker[id$="-pointEnd"] path').first()).toHaveCSS('fill', 'rgb(51, 51, 51)');
   await expect(card.locator('.flowchart-link').first()).toHaveCSS('fill', 'none');
   const clipped = await card.locator('.node').evaluateAll(nodes => nodes.some(node => {
     const shape = node.querySelector(':scope > rect')?.getBoundingClientRect();
@@ -33,7 +38,8 @@ test('reference flowchart, themes, zoom and mode changes preserve the document',
   await expect(card.getByRole('button', { name: '확대', exact: true })).toBeFocused();
   await page.evaluate(() => (window as any).folio.receive({ type: 'theme', value: 'dark' }));
   await expect(card).toHaveAttribute('data-state', 'ready');
-  await expect(card.locator('.node rect').first()).toHaveCSS('fill', 'rgb(32, 41, 39)');
+  await expect(box).toHaveCSS('fill', 'rgb(53, 49, 71)');
+  await expect(card.locator('.flowchart-link').first()).toHaveCSS('stroke', 'rgb(222, 219, 232)');
   await page.screenshot({ path: '../artifacts/mermaid-dark.png', fullPage: true });
   await page.getByRole('tab', { name: '원문', exact: true }).click();
   await page.getByRole('tab', { name: '렌더링', exact: true }).click();
@@ -122,9 +128,11 @@ test('edge limit and image nodes are contained; ordinary class styling remains a
   await expect(page.locator('.mermaid-status')).toContainText('200개');
   await load(page, fence('flowchart LR\nA@{ img: "https://example.invalid/x.png" }'));
   await expect(page.locator('.mermaid-card')).toHaveAttribute('data-state', 'unsupported');
-  await load(page, fence('flowchart LR\nA["첫 줄<br/>둘째 줄"] --> B[끝]\nclassDef accent fill:#eef7ef,stroke:#187863\nclass A accent'));
+  await load(page, fence('flowchart LR\nA["첫 줄<br/>둘째 줄"] --> B[(저장)]\nclassDef accent fill:#eef7ef,stroke:#187863\nclass A accent\nlinkStyle 0 stroke:#187863'));
   const card = page.locator('.mermaid-card'); await expect(card).toHaveAttribute('data-state', 'ready');
   await expect(card.locator('.node rect').first()).toHaveCSS('fill', 'rgb(238, 247, 239)');
+  await expect(card.locator('.node > path').first()).toHaveCSS('fill', 'rgb(237, 236, 253)');
+  await expect(card.locator('.flowchart-link')).toHaveCSS('stroke', 'rgb(24, 120, 99)');
   await expect(card.locator('svg')).toContainText('둘째 줄');
 });
 

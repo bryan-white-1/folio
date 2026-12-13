@@ -80,7 +80,8 @@ try {
   const filename = name => rows.locator('.tab-name').filter({hasText:name});
   assert(await filename(tabNames[0]).evaluate(el => el.scrollWidth <= el.clientWidth));
   const long = filename(tabNames[1]);
-  assert(await long.evaluate(el => el.scrollWidth > el.clientWidth));
+  assert(await long.locator('.file-stem').evaluate(el => el.scrollWidth > el.clientWidth));
+  assert(await long.evaluate(el => el.lastChild.textContent === '.tsx' && el.scrollWidth <= el.clientWidth));
   const tooltip = await long.evaluate(el => el.closest('[title]').title);
   assert.equal(tooltip, tabNames[1] + '\n' + path.join(project, tabNames[1]));
   const strip = page.locator('.tab-items');

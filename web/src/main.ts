@@ -40,20 +40,22 @@ import { removeCodeBlocks, selectedCodeBlocks, sourceCodeBlocks, sourceCodeRemov
 import { installImageClipboard } from './image-clipboard';
 import { RenderedSearch, renderedSearchPlugin } from './rendered-search';
 import { installNativeShell } from './native-shell';
-import { imageDestinations } from './markdown-tree';
+import { fileIcon } from './workspace-icons';
+import { blocksInRange, imageDestinations } from './markdown-tree';
 import { applyFontFamily } from './font-settings';
 import { tags } from '@lezer/highlight';
 import { documentKind, detectLanguage, languageExtension, languages, languageLabels, type TextLanguage } from './text-language';
 import './workspace.css';
 
 type HostPacket = { type: string; [key: string]: any };
-type WebViewBridge = { postMessage(data: unknown): void; addEventListener(type: string, cb: (event: MessageEvent<HostPacket>) => void): void };
+type WebViewBridge = { postMessage(data: unknown): void; addEventListener(type: string, cb: (event: MessageEvent<HostPacket>) => void): void; removeEventListener(type: string, cb: (event: MessageEvent<HostPacket>) => void): void };
 declare global { interface Window { chrome?: { webview?: WebViewBridge }; folio: { receive(packet: HostPacket): Promise<void>; snapshot(): object } } }
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const bridge = window.chrome?.webview;
 document.documentElement.lang = language;
 translateUi(document.body);
-installNativeShell(bridge);
+installNativeShell(bridge, exportWithoutColor);
+$('editor-file-icon').append(fileIcon('.md'));
 const imagePreview = installImagePreview();
 document.documentElement.dataset.host = bridge ? 'windows' : 'browser';
 let model = new DocumentModel();
@@ -130,6 +132,7 @@ function configureDocument() {
 }
 function updateDocumentControls() {
   document.documentElement.dataset.documentKind = kind;
+  if (!bridge) $('editor-file-icon').replaceChildren(fileIcon($('document-name').textContent ?? '', kind));
   textTools.hidden = kind !== 'text'; textStatus.hidden = kind !== 'text';
   document.querySelector<HTMLElement>('.format-tools')!.hidden = kind === 'text';
   document.querySelector<HTMLElement>('.mode-switch')!.hidden = kind === 'text';
@@ -319,7 +322,6 @@ function insertSource(before: string, after = '') {
 }
 async function command(name: string) {
   if (kind !== 'markdown') return;
-  if (name === 'table') { await formatToolbar?.open('insert', document.querySelector<HTMLElement>('[data-command="table"]')!); return; }
   await settleComposition();
   if (name === 'image') {
     const requestId = await beginImageRequest();
@@ -345,8 +347,43 @@ async function command(name: string) {
 }
 function toast(message: string) { $('toast').textContent = message; $('toast').hidden = false; setTimeout(() => $('toast').hidden = true, 3200); }
 
+const inlineMarks = [
+  ['bold', 'strong', 'strong'],
+  ['italic', 'emphasis', 'emphasis'],
+  ['strike', 'strike_through', 'delete'],
+] as const;
+
+function updateInlineButtons() {
+  const active = new Set<string>();
+  if (mode === 'source') {
+    const { from, to } = source.state.selection.main;
+    const visit = (node: import('mdast').Nodes) => {
+      const start = node.position?.start.offset, end = node.position?.end.offset;
+      if (start == null || end == null || (from === to ? start >= from || from >= end : start >= to || end <= from)) return;
+      active.add(node.type);
+      if ('children' in node) node.children.forEach(visit);
+    };
+    blocksInRange(model.text, from, to).forEach(visit);
+  } else {
+    const { selection, storedMarks, doc } = editor.action(ctx => ctx.get(editorViewCtx).state);
+    if (selection.empty) {
+      for (const mark of storedMarks ?? selection.$from.marks()) active.add(mark.type.name);
+    } else {
+      for (const range of selection.ranges) {
+        doc.nodesBetween(range.$from.pos, range.$to.pos, node => {
+          for (const mark of node.marks) active.add(mark.type.name);
+        });
+      }
+    }
+  }
+  for (const [action, rendered, sourceMark] of inlineMarks) {
+    document.querySelector(`[data-command="${action}"]`)!.setAttribute('aria-pressed', String(active.has(mode === 'source' ? sourceMark : rendered)));
+  }
+}
+
 function updateCommandButtons() {
   if (!editor || kind !== 'markdown') return;
+  updateInlineButtons();
   const range = source.state.selection.main;
   const active = mode === 'source' ? sourceCodeBlocks(model.text, range.from, range.to).length > 0 : editor.action(ctx => selectedCodeBlocks(ctx.get(editorViewCtx).state).length > 0);
   const button = document.querySelector<HTMLButtonElement>('[data-command="code"]')!;
@@ -531,6 +568,15 @@ async function insertSizedTable(rows: number, cols: number, target: FormatTarget
 
 const syncPlugin = $prose(() => new Plugin({
   props: {
+    handleDOMEvents: {
+      keyup(view, event) {
+        // A toolbar click can follow a caret move before the browser emits selectionchange.
+        if (!event.isComposing && !composing && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+          syncRenderedTextSelection(view);
+        }
+        return false;
+      },
+    },
     handleKeyDown(view, event) {
       if (!event.isComposing && !composing && event.key === 'F10' && event.shiftKey) {
         // A click's selectionchange can arrive after the key event. Read the caret
@@ -581,6 +627,19 @@ const syncPlugin = $prose(() => new Plugin({
 
 async function receive(packet: HostPacket) {
   switch (packet.type) {
+    case 'exportWord': {
+      if (!bridge) break;
+      const id = packet.documentId, requestId = packet.requestId;
+      const abort = (error: unknown) => bridge.postMessage({ type: 'wordExport', op: 'abort', documentId: id, requestId,
+        message: error instanceof Error ? error.message : t('Word 문서 전송 오류') });
+      await settleComposition();
+      if (kind !== 'markdown' || documentId !== id) { abort(t('문서가 변경되었습니다.')); break; }
+      flushRendered();
+      const text = model.text;
+      toast(t('Word 문서를 내보내는 중입니다.'));
+      void import('./word-transfer').then(m => m.writeWord(bridge, requestId, id, text)).catch(abort);
+      break;
+    }
     case 'load': {
       pendingImage = null; renderedSearch?.close(false, true); formatToolbar?.close();
       await settleComposition(); flushRendered(); clearTimeout(updateTimer); model.breakGroup();
@@ -593,6 +652,7 @@ async function receive(packet: HostPacket) {
         kind = 'image'; mode = 'source'; model = new DocumentModel(); textLanguage = 'plain';
         document.documentElement.dataset.documentKind = kind;
         $('notice').hidden = true; $('document-name').textContent = packet.name;
+        if (!bridge) $('editor-file-icon').replaceChildren(fileIcon(packet.name, kind));
         imagePreview.show(documentId, packet.name, packet.previewUrl);
         send({ type: 'loaded' }); break;
       }
@@ -774,7 +834,7 @@ $('rendered-mode').onclick = () => void switchMode('rendered');
 $('source-mode').onclick = () => void switchMode('source');
 $('undo').onclick = () => void history(); $('redo').onclick = () => void history(true);
 $('find').onclick = () => void receive({ type: 'find' });
-document.querySelectorAll<HTMLButtonElement>('[data-command]').forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => void command(b.dataset.command!); });
+document.querySelectorAll<HTMLButtonElement>('[data-command]:not([data-command=table])').forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => void command(b.dataset.command!); });
 $('link-dialog').addEventListener('close', () => {
   const dialog = $('link-dialog') as HTMLDialogElement; if (dialog.returnValue !== 'insert') return;
   const form = dialog.querySelector('form')!; const data = new FormData(form);

@@ -70,17 +70,71 @@ test('folder chevrons rotate on click and keyboard navigation while sibling labe
   const folder = tree.getByRole('treeitem', {name:'src', exact:true});
   const file = tree.getByRole('treeitem', {name:'index.html', exact:true});
   const arrow = folder.locator('.file-caret svg');
-  await expect(arrow).toHaveCSS('width', '16px');
+  await expect(arrow).toHaveCSS('width', '14px');
   await expect(arrow).toHaveCSS('transform', 'none');
-  await expect(file.locator('.workspace-file-icon.icon-code')).toBeVisible();
+  await expect(file.locator('.workspace-file-icon.icon-html')).toBeVisible();
+  await expect(folder.locator('.icon-folder')).toBeVisible();
   expect((await file.getByText('index.html').boundingBox())?.x).toBe((await folder.getByText('src').boundingBox())?.x);
   await folder.locator('.file-caret').click();
   await expect(folder).toBeFocused();
+  await expect(folder.locator('.icon-folderOpen')).toBeVisible();
   await expect(arrow).toHaveCSS('transform', 'matrix(0, 1, -1, 0, 0, 0)');
   await page.keyboard.press('ArrowLeft');
   await expect(folder).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('ArrowRight');
   await expect(folder).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('file types and selected icons stay consistent across tree, tabs, open list and recent files', async ({ page }) => {
+  const cases = [
+    ['architecture_decision_record_en.md', 'markdown'], ['notes.txt', 'text'], ['app.LOG', 'text'],
+    ['main.py', 'code'], ['server.ts', 'code'], ['worker.js', 'code'], ['App.TSX', 'component'], ['Panel.jsx', 'component'],
+    ['settings.json', 'json'], ['config.jsonc', 'json'], ['a.yml', 'yaml'], ['b.YAML', 'yaml'],
+    ['index.htm', 'html'], ['index.html', 'html'], ['style.css', 'style'], ['theme.scss', 'style'],
+    ['photo.PNG', 'image'], ['logo.SVG', 'vector'], ['unknown.dat', 'other'], ['LICENSE', 'other'],
+  ];
+  await page.evaluate(names => {
+    const host = (window as any).testHost;
+    const root = 'C:/workspace';
+    const tabs = names.map((name, i) => ({
+      name, id: String(i), path: root + '/' + name, kind: /[.](png|svg)$/i.test(name) ? 'image' : i ? 'text' : 'markdown',
+    }));
+    host.preferences.RecentFiles = tabs.map(t => t.path);
+    host.stateForTab = (i: number) => host.emit({ type:'hostState', ...tabs[i], documentId:tabs[i].id, root, tabs, preferences:host.preferences });
+    host.stateForTab(0);
+    host.emit({ type:'folderRoot', root });
+    const req = host.packets.findLast((p:any) => p.type === 'listFolder');
+    host.emit({ ...req, type:'folderEntries', root, entries:[...tabs, {name:'shared',path:root+'/shared',directory:true,link:true}] });
+  }, cases.map(([name]) => name));
+  const tree = page.locator('.folder-tree');
+  await expect(tree.locator('.icon-folderLink')).toBeVisible();
+  await expect(tree.getByRole('treeitem',{name:'shared'})).not.toHaveAttribute('aria-expanded');
+  const first = page.locator('.tab-select').first();
+  await expect(first).toHaveAccessibleName(cases[0][0]);
+  expect(await first.locator('.tab-name').evaluate(el =>
+    el.lastChild?.textContent === '_en.md' && el.firstElementChild!.scrollWidth > el.firstElementChild!.clientWidth && el.scrollWidth <= el.clientWidth
+  )).toBe(true);
+  const icons = (selector:string) => page.locator(selector + ' .workspace-file-icon').evaluateAll(nodes =>
+    nodes.map(n => [n.classList.item(1), n.querySelector('path')!.getAttribute('d'), n.getAttribute('aria-hidden')]));
+  const expected = await icons('.tab-select');
+  expect(expected.map(([cls]) => cls)).toEqual(cases.map(([,type]) => 'icon-' + type));
+  expect(expected.every(([,path,hidden]) => path && hidden === 'true')).toBe(true);
+  expect(new Set(expected.map(([,path]) => path)).size).toBe(11);
+  expect((await icons('.folder-tree')).slice(0, cases.length)).toEqual(expected);
+  await page.evaluate(() => (window as any).testHost.stateForTab(1));
+  await page.evaluate(() => window.folio.receive({type:'theme',value:'dark'}));
+  await page.locator('.tab-nav button').last().click();
+  expect(await icons('#open-file-list')).toEqual(expected);
+  for (const selector of ['.file-tree-row[aria-selected=true]', '.document-tab.active', '#open-file-list [aria-checked=true]']) {
+    await expect(page.locator(selector + ' .icon-text')).toHaveCSS('color','rgb(159, 223, 201)');
+  }
+  await expect(first.locator('.icon-markdown')).toHaveCSS('color','rgb(187, 202, 199)');
+  await page.keyboard.press('Escape');
+  await page.locator('.host-bar nav > [data-host-command=recent]').click();
+  expect(await icons('.host-recent-list')).toEqual(expected);
+  await page.keyboard.press('Escape');
+  await page.locator('#host-new').click();
+  expect(await icons('#host-new-menu')).toEqual(expected.slice(0,2));
 });
 
 test('open file menu keeps every file accessible in at most twenty rows', async ({ page }) => {
@@ -186,7 +240,7 @@ test('clicking above the first table creates a boundary cursor without editing',
 test('font settings preview, cancel, save, reset and validate without editing the document', async ({ page }) => {
   await load(page, '# 한글 제목\n\n본문 글꼴\n\n| 표 |\n| --- |\n| 내용 |\n');
   const before = await snapshot(page);
-  const settings = page.getByRole('button', { name: '설정 · Configuration', exact: true });
+  const settings = page.getByRole('button', { name: '설정', exact: true });
   const font = page.getByRole('combobox', { name: '한글 글꼴', exact: true });
   await settings.click();
   await font.fill('Batang');
@@ -226,7 +280,9 @@ test('light workspace keeps selection distinct from hover after focus moves', as
   const treeIcon = rows.first().locator('.icon-markdown');
   const activeIcon = page.locator('.document-tab.active .icon-markdown');
   await expect(activeIcon.locator('path')).toHaveAttribute('d', (await treeIcon.locator('path').getAttribute('d'))!);
-  expect(await activeIcon.evaluate(el => getComputedStyle(el).color)).not.toBe(await treeIcon.evaluate(el => getComputedStyle(el).color));
+  await expect(activeIcon).toHaveCSS('color', 'rgb(23, 93, 73)');
+  await expect(treeIcon).toHaveCSS('color', 'rgb(23, 93, 73)');
+  await expect(rows.last().locator('.workspace-file-icon')).toHaveCSS('color', 'rgb(70, 89, 102)');
   await rows.first().click();
   await rows.last().hover();
   await page.locator('.ProseMirror').focus();

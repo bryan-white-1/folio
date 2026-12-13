@@ -36,7 +36,7 @@ function configuration(dark: boolean): MermaidConfig {
       actorBkg: paper, actorBorder: line, actorTextColor: text, actorLineColor: line,
       signalColor: line, signalTextColor: text, labelBoxBkgColor: paper, labelTextColor: text,
     },
-    flowchart: { theme: 'base', look: 'classic', layout: 'dagre', curve: 'basis', nodeSpacing: 36, rankSpacing: 56, padding: 16, wrappingWidth: 280, minNodeWidth: 0, useMaxWidth: false },
+    flowchart: { theme: 'base', look: 'classic', layout: 'dagre', curve: 'rounded', nodeSpacing: 36, rankSpacing: 56, padding: 16, wrappingWidth: 280, minNodeWidth: 0, useMaxWidth: false },
     sequence: { theme: 'base', look: 'classic', useMaxWidth: false },
     class: { theme: 'base', look: 'classic', layout: 'dagre', useMaxWidth: false },
     state: { theme: 'base', look: 'classic', layout: 'dagre', useMaxWidth: false },
@@ -45,7 +45,7 @@ function configuration(dark: boolean): MermaidConfig {
 }
 
 // Only inert SVG survives; CSS is scoped further by a ShadowRoot at display time.
-async function cleanSvg(raw: string): Promise<Diagram> {
+export async function cleanSvg(raw: string, dark?: boolean): Promise<Diagram> {
   const { default: purify } = await import('dompurify');
   const clean = purify.sanitize(raw, {
     USE_PROFILES: { svg: true, svgFilters: true },
@@ -78,21 +78,38 @@ async function cleanSvg(raw: string): Promise<Diagram> {
     }).join('\n');
   }
   const box = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
-  for (const rect of svg.querySelectorAll('.node rect[rx]')) {
+  if (dark !== undefined && svg.getAttribute('aria-roledescription')?.startsWith('flowchart')) {
+    const scope = '#' + CSS.escape(svg.id);
+    const line = dark ? '#dedbe8' : '#333333';
+    const style = doc.createElementNS(svg.namespaceURI, 'style');
+    style.textContent = `
+      ${scope} .node > .label-container {
+        fill: ${dark ? '#353147' : '#edecfd'};
+        stroke: ${dark ? '#b6a0ef' : '#9370db'};
+        filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.24));
+      }
+      ${scope} .flowchart-link { stroke: ${line}; }
+      ${scope} .marker { fill: ${line}; stroke: ${line}; }
+    `;
+    svg.append(style);
+  }
+  for (const rect of dark === undefined ? [] : svg.querySelectorAll('.node rect[rx]')) {
     const radius = Number(rect.getAttribute('rx'));
     if (radius > 0 && radius <= 8) { rect.setAttribute('rx', '10'); rect.setAttribute('ry', '10'); }
   }
-  const width = box?.[2] ?? 0, height = box?.[3] ?? 0;
+  const width = box?.[2] ?? Number(svg.getAttribute('width')?.replace(/px$/, ''));
+  const height = box?.[3] ?? Number(svg.getAttribute('height')?.replace(/px$/, ''));
   if (!(width > 0 && height > 0 && Number.isFinite(width + height))) throw new Error(t('다이어그램 크기를 계산할 수 없습니다.'));
   svg.setAttribute('role', 'img');
   if (!svg.hasAttribute('aria-label') && !svg.hasAttribute('aria-labelledby')) svg.setAttribute('aria-label', t('Mermaid 다이어그램'));
   return { svg: new XMLSerializer().serializeToString(svg), width, height };
 }
 
-export function renderDiagram(source: string, theme: string, current: () => boolean): Promise<Diagram> {
+export function renderDiagram(source: string, theme: string, current: () => boolean, snapshot = false): Promise<Diagram> {
   const requestEpoch = epoch;
+  const cancelled = () => (!snapshot && requestEpoch !== epoch) || !current();
   const task = async () => {
-    if (requestEpoch !== epoch || !current()) throw new DiagramError(t('취소됨'), 'cancelled');
+    if (cancelled()) throw new DiagramError(t('취소됨'), 'cancelled');
     if (source.length > 20_000) throw new DiagramError(t('20,000자를 초과했습니다. 원문 모드에서 확인해주세요.'), 'limited');
     if (!source.trim()) throw new DiagramError(t('Mermaid 구문을 입력해주세요.'));
     if (/@\{[^}]*\b(?:img|icon)\s*:/i.test(source)) throw new DiagramError(t('이미지·외부 아이콘 노드는 지원하지 않습니다.'), 'unsupported');
@@ -104,7 +121,7 @@ export function renderDiagram(source: string, theme: string, current: () => bool
     library ??= import('mermaid').catch(error => { library = undefined; throw error; });
     const mermaid = (await library).default;
     await document.fonts.ready;
-    if (requestEpoch !== epoch || !current()) throw new DiagramError(t('취소됨'), 'cancelled');
+    if (cancelled()) throw new DiagramError(t('취소됨'), 'cancelled');
     const config = configuration(theme === 'dark');
     config.secure = [...new Set([...Object.keys(mermaid.mermaidAPI.defaultConfig), ...Object.keys(config), 'secure', 'themeCSS', 'dompurifyConfig'])];
     mermaid.initialize(config);
@@ -116,8 +133,8 @@ export function renderDiagram(source: string, theme: string, current: () => bool
     stage.setAttribute('aria-hidden', 'true'); document.body.append(stage);
     try {
       const { svg } = await mermaid.render(`folio-render-${++sequence}`, source, stage);
-      const result = await cleanSvg(svg);
-      if (requestEpoch !== epoch || !current()) throw new DiagramError(t('취소됨'), 'cancelled');
+      const result = await cleanSvg(svg, theme === 'dark');
+      if (cancelled()) throw new DiagramError(t('취소됨'), 'cancelled');
       const size = result.svg.length * 2;
       if (size <= 8_000_000) {
         cache.set(key, result); cacheBytes += size;

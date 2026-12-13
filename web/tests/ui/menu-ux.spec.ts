@@ -1,0 +1,136 @@
+import { test, expect, type Page } from '@playwright/test';
+
+async function start(page: Page, lang = 'ko') {
+  await page.addInitScript(() => {
+    const bridge = new EventTarget();
+    const packets: any[] = [];
+    (window as any).chrome.webview = Object.assign(bridge, {
+      postMessage: (packet: any) => packets.push(packet),
+      emit: (data: object) => bridge.dispatchEvent(new MessageEvent('message', { data })),
+      packets,
+    });
+  });
+  await page.goto('/?native=1&lang=' + lang);
+  await page.waitForFunction(() => !!window.folio);
+}
+
+async function load(page: Page, kind = 'markdown', width = 260, saved = true) {
+  await page.evaluate(async ({kind, width, saved}) => {
+    const name = { image: 'art.png', text: 'notes.txt', markdown: 'plan.md' }[kind]!;
+    const path = saved ? 'C:/docs/' + name : '';
+    const tab = { kind, name, id: kind, path };
+    await window.folio.receive({type:'load', documentId:kind, kind, name,
+      text:'**bold** and *italic* and ~~strike~~\n\n| A | B |\n| --- | --- |\n| one | two |\n',
+      previewUrl:'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=' });
+    (window as any).chrome.webview.emit({type:'hostState', documentId:kind, ...tab, tabs:[tab],
+      preferences:{ SidebarWidth:width, RecentFiles:['C:/docs/plan.md', 'C:/docs/notes.txt'] }});
+  }, {kind, width, saved});
+}
+
+for (const lang of ['ko', 'en']) {
+  test('menu navigation skips unavailable commands and wraps in both directions · ' + lang, async ({page}) => {
+    await start(page, lang);
+    await page.setViewportSize({width:850, height:440});
+    for (const kind of ['markdown', 'text', 'image']) {
+      await load(page, kind);
+      const trigger = page.locator('#host-more');
+      await trigger.press('ArrowDown');
+      const menu = page.locator('#host-menu');
+      const items = menu.locator('button:visible:enabled');
+      expect(await items.count()).toBe(kind === 'markdown' ? 12 : kind === 'text' ? 8 : 7);
+      if (lang === 'en') expect(await menu.innerText()).not.toMatch(/[가-힣]/);
+      for (const item of await items.all()) {
+        await expect(item).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+      }
+      await expect(items.first()).toBeFocused();
+      await page.keyboard.press('ArrowUp');
+      await expect(items.last()).toBeFocused();
+      await expect(items.last()).toBeInViewport();
+      await page.keyboard.press('Home');
+      await expect(items.first()).toBeFocused();
+      await page.keyboard.press('End');
+      await expect(items.last()).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+    }
+    const controls = page.locator('#image-preview .preview-controls');
+    await expect(controls).toBeVisible();
+    expect((await controls.boundingBox())!.y).toBeGreaterThanOrEqual(86);
+    await page.locator('#host-path').click();
+    await expect(page.locator('.host-dialog textarea')).toHaveValue('C:/docs/art.png');
+  });
+}
+
+test('compact open menu, recent result, reload state and Markdown export route', async ({page}) => {
+  await start(page);
+  await load(page, 'markdown', 260, false);
+  const more = page.locator('#host-more');
+  await more.click();
+  const reload = page.locator('[data-host-command=reload]');
+  await expect(reload).toBeDisabled();
+  await page.locator('[data-host-command=exportPlain]').click();
+  await expect.poll(() => page.evaluate(() => (window as any).chrome.webview.packets.some((p:any) => p.type === 'exportMarkdown'))).toBe(true);
+  await load(page);
+  await page.locator('#source-mode').click();
+  await more.click();
+  await expect(reload).toBeEnabled();
+  await expect(page.locator('[data-host-command=toggleMode]')).toContainText('렌더링으로 전환');
+  await page.locator('[data-host-command=sidebar]').click();
+  await more.click();
+  await expect(page.locator('[data-host-command=sidebar]')).toContainText('사이드바 표시');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#host-open-options')).toBeHidden();
+  await page.setViewportSize({width:850,height:620});
+  await page.locator('#host-open-options').press('ArrowUp');
+  await page.keyboard.press('Enter');
+  const search = page.getByRole('textbox', {name:'최근 문서 검색'});
+  await search.fill('notes');
+  await search.dispatchEvent('keydown', {key:'Enter', isComposing:true});
+  await expect(search).toBeVisible();
+  await search.press('Enter');
+  expect(await page.evaluate(() => (window as any).chrome.webview.packets.at(-1))).toMatchObject({name:'openPath',path:'C:/docs/notes.txt'});
+});
+
+test('narrow toolbar keeps history visible and edits the selected table', async ({page}) => {
+  await start(page);
+  await page.setViewportSize({width:850,height:620});
+  for (const width of [260,420]) {
+    await load(page,'markdown',width);
+    await page.locator('.ProseMirror strong').first().click();
+    await expect(page.getByRole('button', {name:'굵게'})).toHaveAttribute('aria-pressed','true');
+    await page.locator('#insert-options').click();
+    await page.getByRole('menuitem',{name:'표 삽입'}).click();
+    await expect(page.getByRole('dialog',{name:'표 크기 선택'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.locator('td').first().click();
+    for (const button of ['#undo','#redo','#find','[data-command=table]']) {
+      await expect(page.locator(button)).toBeInViewport({ratio:1});
+    }
+    await page.getByRole('button',{name:'표 편집'}).click();
+    await page.locator('#format-popover [data-action=row-after]').click();
+    await expect(page.locator('.ProseMirror tr')).toHaveCount(3);
+    await page.locator('#undo').click();
+    await expect(page.locator('.ProseMirror tr')).toHaveCount(2);
+  }
+});
+
+test('inline formatting follows the caret in rendered and source modes without edits', async ({page}) => {
+  await start(page, 'en');
+  await load(page);
+  const before = await page.evaluate(() => window.folio.snapshot());
+  const marks = [['strong','Bold'], ['em','Italic'], ['del','Strikethrough']];
+  for (const [selector, label] of marks) {
+    await page.locator('.ProseMirror ' + selector).first().click();
+    await expect(page.getByRole('button',{name:label, exact:true})).toHaveAttribute('aria-pressed','true');
+  }
+  await page.locator('#source-mode').click();
+  await page.keyboard.press('Control+Home');
+  for (const [, label] of marks) {
+    const offset = (before as {text:string}).text.indexOf(label === 'Strikethrough' ? 'strike' : label.toLowerCase());
+    await page.keyboard.press('Home');
+    for (let i = 0; i <= offset; i++) await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('button',{name:label, exact:true})).toHaveAttribute('aria-pressed','true');
+  }
+  expect(await page.evaluate(() => window.folio.snapshot())).toEqual(before);
+});

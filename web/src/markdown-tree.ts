@@ -48,6 +48,10 @@ const parser = unified().data('fromMarkdownExtensions', [{ enter: {
 let cached: { text: string; tree: ReturnType<typeof parser.parse> } | undefined;
 
 // Consumers share this tree and must leave it unchanged.
+export function cachedMarkdownTree(text: string) {
+  return cached?.text === text ? cached.tree : undefined;
+}
+
 export function markdownTree(text: string) {
   if (cached?.text !== text) cached = { text, tree: parser.parse(text) };
   return cached.tree;
