@@ -29,7 +29,8 @@ test('English controls never translate Korean user text or alter clean document 
   await page.getByRole('button', { name: 'Close search', exact: true }).click();
   await page.getByRole('tab', { name: 'Source', exact: true }).click();
   await page.keyboard.press('Control+f');
-  await expect(page.locator('.cm-search')).toContainText('next');
+  await expect(page.locator('.cm-search').getByRole('button', { name: 'Next match' })).toBeVisible();
+  await expect(page.locator('.cm-search')).not.toContainText(/[가-힣]/);
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Rendered', exact: true }).click();
   await expect(page.locator('#document-name')).toHaveText('저장.md');

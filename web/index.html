@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://document.local data: blob:; font-src 'self'; connect-src 'self' ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-src 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://html.folio.invalid; img-src 'self' https://document.local https://html.folio.invalid data: blob:; font-src 'self'; connect-src 'self' ws://127.0.0.1:*; object-src 'none'; base-uri https://html.folio.invalid; frame-src 'none'" />
     <title>Folio · Markdown Editor</title>
   </head>
   <body>
@@ -41,11 +41,18 @@
             <button id="redo" aria-label="다시 실행" title="다시 실행 (Ctrl+Y)">↷</button>
           </div>
         </div>
+        <div id="html-tools" hidden>
+          <span title="스크립트와 외부 네트워크가 차단됩니다">정적 미리보기</span>
+          <button id="html-refresh" title="미리보기 새로고침" aria-label="미리보기 새로고침">↻</button>
+          <button id="html-open" title="저장된 파일을 기본 브라우저에서 열기" hidden>브라우저에서 열기</button>
+        </div>
         <div class="format-view">
         <span id="mode-hint" hidden>문서 위에서 바로 편집하세요</span>
         <div class="mode-switch" role="tablist" aria-label="편집 모드">
+          <button id="html-preview-mode" role="tab" aria-selected="false" hidden>미리보기</button>
           <button id="rendered-mode" role="tab" aria-selected="true">렌더링</button>
           <button id="source-mode" role="tab" aria-selected="false">원문</button>
+          <button id="html-split-mode" role="tab" aria-selected="false" hidden>분할 보기</button>
         </div>
         <button id="find" title="찾기 (Ctrl+F)" aria-label="찾기 (Ctrl+F)">⌕</button>
         </div>
@@ -66,12 +73,14 @@
           <button id="image-zoom-in" aria-label="확대" title="확대" disabled>+</button>
           <button id="image-fit" aria-pressed="true">창에 맞추기</button>
           <button id="image-original" aria-pressed="false">100%</button>
+          <button id="image-edit" class="primary" hidden>이미지 편집</button>
         </div>
         <div class="image-viewport" tabindex="0"></div>
       </section>
       <main id="editor-scroll">
         <div id="rendered-editor" role="tabpanel" aria-label="렌더링 편집"></div>
         <div id="source-editor" role="tabpanel" aria-label="원문 편집" hidden></div>
+        <iframe id="html-preview" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="HTML 미리보기" hidden></iframe>
       </main>
       <footer><span id="breadcrumb">문서</span><div class="spacer"></div><span id="stats"></span><span class="footer-separator">│</span><span>Markdown</span><span class="encoding">UTF-8</span></footer>
       <div id="toast" role="status" hidden></div>

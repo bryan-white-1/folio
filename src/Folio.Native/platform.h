@@ -371,6 +371,22 @@ inline std::string imageExtension(const std::string &b) {
         return ".bmp";
     throw std::runtime_error("PNG·JPEG·GIF·WebP·BMP 이미지만 지원합니다");
 }
+inline void saveImageCopy(const fs::path &original, const fs::path &target, const std::string &bytes) {
+    if (same(original, target) || fs::exists(target) ||
+        upper(target.extension().wstring()) != upper(wide(imageExtension(bytes))))
+        throw std::runtime_error("확장자를 유지하고 새 파일명을 입력하세요.");
+    auto temp = target;
+    temp += L"." + wide(guid()) + L".tmp";
+    try {
+        writeNew(temp, bytes);
+        // Without MOVEFILE_REPLACE_EXISTING even a file created during the write is safe.
+        check(MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH), "파일 저장 실패");
+    } catch (...) {
+        std::error_code ec;
+        fs::remove(temp, ec);
+        throw;
+    }
+}
 inline std::string imageDataUrl(const std::string &bytes, const std::string &extension) {
     const auto mime = extension == ".jpg" ? "jpeg" : extension == ".svg" ? "svg+xml" : extension.substr(1);
     DWORD length = 0;

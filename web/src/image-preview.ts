@@ -1,4 +1,6 @@
 import { t } from './i18n';
+import { editImage } from './image-editor';
+import { editableSource } from './image-transform';
 
 const scales = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 
@@ -8,6 +10,7 @@ export function installImagePreview() {
   const info = document.getElementById('image-info')!;
   const fit = document.querySelector<HTMLButtonElement>('#image-fit')!;
   const original = document.querySelector<HTMLButtonElement>('#image-original')!;
+  const edit = document.querySelector<HTMLButtonElement>('#image-edit')!;
   const zoomIn = document.querySelector<HTMLButtonElement>('#image-zoom-in')!;
   const zoomOut = document.querySelector<HTMLButtonElement>('#image-zoom-out')!;
   const percent = document.querySelector<HTMLInputElement>('#image-zoom')!;
@@ -23,7 +26,7 @@ export function installImagePreview() {
     fit.setAttribute('aria-pressed', String(manual === undefined));
     original.setAttribute('aria-pressed', String(manual === 1));
     const ready = !!image?.naturalWidth && !!image.naturalHeight;
-    percent.disabled = fit.disabled = original.disabled = !ready;
+    edit.disabled = percent.disabled = fit.disabled = original.disabled = !ready;
     if (!image || !ready) {
       percent.value = '';
       zoomIn.disabled = zoomOut.disabled = true;
@@ -107,6 +110,8 @@ export function installImagePreview() {
       editingPercent = false;
       percent.setCustomValidity('');
       activeId = id;
+      edit.hidden = !editableSource(name);
+      edit.onclick = () => void editImage({ documentId: id, src: url });
       const img = new Image();
       image = img;
       img.alt = name;

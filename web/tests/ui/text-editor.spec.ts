@@ -46,6 +46,7 @@ for (const [name, language, text, token] of [
 ]) {
   test(`${name} opens with ${language} highlighting`, async ({ page }) => {
     await load(page, { documentId: name, name, text });
+    if (language === 'html') await page.locator('#source-mode').click();
     await expect(page.getByRole('combobox', { name: '구문 강조 언어' })).toHaveValue(language);
     const highlightedToken = page.locator('.cm-line span').filter({ hasText: new RegExp(`^${token}$`) });
     await expect(highlightedToken.first()).toBeVisible();

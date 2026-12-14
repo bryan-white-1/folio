@@ -1,5 +1,9 @@
 #pragma once
 #include <memory>
+inline bool htmlPath(const fs::path &path) {
+    auto ext = upper(path.extension().wstring());
+    return ext == L".HTML" || ext == L".HTM";
+}
 inline std::wstring previewMime(const fs::path &path) {
     auto ext = upper(path.extension().wstring());
     if (ext == L".PNG") return L"image/png";

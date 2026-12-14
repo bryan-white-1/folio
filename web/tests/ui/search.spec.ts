@@ -100,3 +100,72 @@ test('IME Enter does not navigate or close the search and closing cancels a pend
   await page.waitForTimeout(160); await expect(page.locator('.folio-search-match')).toHaveCount(0);
   await expect(page.locator('#rendered-search')).toBeHidden();
 });
+
+test('source search stays compact, navigates results and preserves Markdown', async ({ page }) => {
+  await load(page, '# 검색\n\n검색 검색어\n');
+  await page.locator('#source-mode').click();
+  const before = await snapshot(page);
+  const panel = page.locator('.cm-search'), total = panel.locator('output');
+  await page.keyboard.press('Control+f');
+  await expect(panel.locator('[name=replace]')).toBeHidden();
+  expect((await page.locator('.cm-panels-bottom').boundingBox())!.height).toBe(39);
+  const input = panel.getByRole('textbox', { name: '검색어' });
+  await input.fill('검색');
+  await expect(total).toHaveText('1 / 3');
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(total).toHaveText('1 / 3');
+  await page.keyboard.press('Enter'); await expect(total).toHaveText('2 / 3');
+  await page.keyboard.press('Shift+Enter'); await expect(total).toHaveText('1 / 3');
+  await page.keyboard.press('Shift+F3'); await expect(total).toHaveText('3 / 3');
+  await page.keyboard.press('F3'); await expect(total).toHaveText('1 / 3');
+  await panel.locator('[name=word]').click(); await expect(total).toHaveText('1 / 2');
+  await panel.locator('[name=expand]').click();
+  expect((await page.locator('.cm-panels-bottom').boundingBox())!.height).toBe(71);
+  await page.keyboard.press('Control+f');
+  await expect(input).toBeFocused(); await expect(panel.locator('[name=replace]')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden(); await expect(page.locator('.cm-content')).toBeFocused();
+  expect(await snapshot(page)).toEqual(before);
+});
+
+test('Text replacement handles regex captures, case, CRLF, undo and file changes', async ({ page }) => {
+  const text = 'Foo1 foo2\r\nfoo3\r\n';
+  await page.evaluate(text => (window as any).folio.receive({ type: 'load', text, name: 'a.txt', documentId: 'text', kind: 'text' }), text);
+  const panel = page.locator('.cm-search'), total = panel.locator('output');
+  await page.keyboard.press('Control+h');
+  const field = panel.locator('[name=search]'), replacement = panel.locator('[name=replace]');
+  await expect(replacement).toBeVisible();
+  await panel.locator('[name=re]').click(); await field.fill('(');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(panel.locator('[name=replaceAll]')).toBeDisabled();
+  await field.fill('foo([0-9])'); await expect(total).toHaveText('1 / 3');
+  await panel.locator('[name=case]').click(); await expect(total).toHaveText('1 / 2');
+  await replacement.fill('bar$1'); await page.keyboard.press('Enter');
+  expect((await snapshot(page)).text).toBe('Foo1 bar2\r\nfoo3\r\n');
+  await expect(total).toHaveText('1 / 1');
+  await panel.locator('[name=replaceAll]').click();
+  expect((await snapshot(page)).text).toBe('Foo1 bar2\r\nbar3\r\n');
+  await expect(total).toHaveText('0 / 0');
+  await page.keyboard.press('Escape'); await expect(panel).toBeHidden();
+  await page.keyboard.press('Control+z');
+  expect((await snapshot(page)).text).toBe('Foo1 bar2\r\nfoo3\r\n');
+  await page.keyboard.press('Control+z'); expect((await snapshot(page)).text).toBe(text);
+  await page.keyboard.press('Control+f'); await load(page, '다음 문서');
+  await expect(panel).toBeHidden();
+});
+
+test('narrow dark source search exposes options and selects all matching ranges', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await load(page, 'abc ABC abcd\n');
+  await page.evaluate(() => (window as any).folio.receive({ type: 'theme', value: 'dark' }));
+  await page.locator('#source-mode').click(); await page.locator('#find').click();
+  const panel = page.locator('.cm-search');
+  await panel.locator('[name=search]').fill('abc');
+  await expect(panel.locator('[name=word]')).toBeHidden();
+  await panel.locator('[name=more]').click(); await panel.locator('[name=word]').click();
+  await expect(panel.locator('output')).toHaveText('1 / 2');
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await panel.locator('[name=select]').click();
+  await page.keyboard.insertText('x');
+  expect((await snapshot(page)).text).toBe('x x abcd\n');
+});

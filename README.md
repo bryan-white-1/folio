@@ -1,4 +1,4 @@
-Updated: 2026-12-14 08:27 KST (UTC+09:00)
+Updated: 2026-12-14 12:58 KST (UTC+09:00)
 
 # Folio
 
@@ -8,9 +8,9 @@ Edit the document as you read it. Turn Mermaid code into diagrams, navigate by h
 
 **Windows x64 MSI installer.** No account, server, or subscription is required for local editing.
 
-[Download for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.15/Folio-Setup-0.2.15-win-x64-online.msi) · [Release notes](https://github.com/bryan-white-1/folio/releases/tag/v0.2.15) · [Features](#features) · [Build from source](#build-from-source) · [Apache-2.0](LICENSE)
+[Download for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.16/Folio-Setup-0.2.16-win-x64-online.msi) · [Release notes](https://github.com/bryan-white-1/folio/releases/tag/v0.2.16) · [Features](#features) · [Build from source](#build-from-source) · [Apache-2.0](LICENSE)
 
-**Current release: 0.2.15** — Export Markdown to Word and find files faster with consistent icons and grouped menus. See the [English release notes](RELEASE_NOTES.md).
+**Current release: 0.2.16** — Preview HTML live, edit images and find or replace text in source view. See the [English release notes](RELEASE_NOTES.md).
 
 ![Folio's English interface with a Markdown heading outline, Mermaid workflow, and editable table](docs/images/folio-overview.png)
 
@@ -28,6 +28,12 @@ Open a folder to browse its children. Markdown files use the existing rendered/s
 
 Text saves preserve BOM, untouched line endings (including mixed endings), whitespace, and the absence of a final newline. Recovery and external-change checks cover all open documents. Folder browsing loads children on expansion; dependency/build directories can be shown using the exclusion toggle. Linked directories are not expanded. Legacy retains its single-document Markdown workflow.
 
+## HTML preview
+
+Open a UTF-8 `.html` or `.htm` file with `Ctrl+O` or from the file tree. **Preview** shows a static copy. **Source** edits the original text. **Split view** updates the preview as you type and stacks the panes in narrow windows. Use `Ctrl+Shift+M` to switch between preview and source. Find opens the source search panel.
+
+Native Folio loads relative CSS and images within the document folder, including subfolders. Refresh the preview after changing these files. Scripts, form submissions, link navigation and remote resources are blocked. **Open in browser** opens the last saved file with the Windows HTML file association after confirmation. Only open trusted files externally, since scripts may run there.
+
 ## Text colors and editing improvements
 
 Apply text colors in rendered or source mode using a 20-color palette or a six-digit HEX value. Restore the default color, undo changes, or export a color-free `.plain.md` copy without changing the open document. Colors use inline HTML spans; external Markdown tools may omit them.
@@ -42,7 +48,8 @@ Choose Markdown or Text from **+ New**. Press Enter at the end of the last table
 | **Mermaid diagrams** | Render flowcharts, sequence, class, state, and entity relationship diagrams directly in your document. Jump to the source or open a larger view with 25–300% zoom and fit-to-width. |
 | **Table spacing and column widths** | Drag column boundaries to resize them. Adjust the shared body/table line spacing from 1.00× to 3.00× with a live preview. Edit rows, columns, and alignment from the table's context menu. |
 | **Markdown table of contents** | Navigate an automatic H1–H6 heading outline, including Setext headings. Search, collapse sections, jump to a heading, or rename it from the sidebar. |
-| **Image resizing** | Select an image, drag its resize handle, or enter a pixel width. Restore its original size, undo changes, and keep custom widths after saving and reopening. |
+| **Image display width** | Drag an image’s resize handle or enter a pixel width. This keeps the original resolution and saves the display width with the document. |
+| **Edit image** | In an image tab or on a selected Markdown image, choose **Edit image** to crop, resize pixels, rotate, or flip. Use **Save a copy** in a tab or **Apply** to replace only the selected occurrence. Undo and redo individual steps before applying. |
 | **Images saved with the document** | Insert image files or paste screenshots. **Settings → Embed images in Markdown** is on by default. Saving embeds local images as Base64 data URLs. Turn it off to save images in adjacent files. |
 | **Full file paths for AI workflows** | Click the filename to view and copy its absolute path, or right-click it to copy directly. Paste the path into a prompt for an AI tool that has access to your local files. |
 | **20 recent files** | Reopen up to 20 recent documents with `Ctrl+Shift+O`. Search by filename or folder, see full paths, and resume work after restarting the app. |
@@ -87,11 +94,11 @@ Screenshots show the 0.2.2 native app's English interface with sample documents.
 
 Folio uses a **C++/Win32 host and the shared Microsoft WebView2 Runtime**, with Milkdown, CodeMirror, and Mermaid inside the editor. The native package does not bundle .NET or Windows App SDK runtimes.
 
-The `Folio-Setup-0.2.15-win-x64-online.msi` download includes the editor, examples, documentation, and WebView2 bootstrapper. Exact bytes and SHA-256 checksums are supplied with the [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.15). A shared WebView2 installation is separate: if it is missing, the online installer downloads it during setup. Local document editing then works offline.
+The `Folio-Setup-0.2.16-win-x64-online.msi` download includes the editor, examples, documentation, and WebView2 bootstrapper. Exact bytes and SHA-256 checksums are supplied with the [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.16). A shared WebView2 installation is separate: if it is missing, the online installer downloads it during setup. Local document editing then works offline.
 
 ## Install
 
-1. Download [Folio 0.2.15 for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.15/Folio-Setup-0.2.15-win-x64-online.msi).
+1. Download [Folio 0.2.16 for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.16/Folio-Setup-0.2.16-win-x64-online.msi).
 2. Run the installer and launch **Folio** from the Start menu. Folio installs per user without requiring administrator rights for the app.
 3. Open a Markdown file, or explore **More → Example documents**.
 
@@ -108,6 +115,9 @@ To switch from an EXE installation to MSI, save your work, close Folio, uninstal
 | Save / Save As | `Ctrl+S` / `Ctrl+Shift+S` |
 | Rendered / Source | `Ctrl+Shift+M` |
 | Find | `Ctrl+F` |
+| Replace in Source or Text | `Ctrl+H` or expand **Replace** in the bottom search bar |
+| Next / previous match | `Enter` / `Shift+Enter` in the search field, or `F3` / `Shift+F3` |
+| Close search and return to the editor | `Esc` |
 | Undo / Redo | `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` |
 | Body text / H1–H6 | `Ctrl+Alt+0` / `Ctrl+Alt+1`–`6` |
 | Toggle a code block | `Ctrl+Alt+C` |
@@ -130,6 +140,8 @@ flowchart LR
 Documents are UTF-8 text files with a 50 MiB opening limit; `.md` and `.markdown` select Markdown mode. Unsupported encodings and binary files are rejected. Embedded documents can be shared as a single file. For Markdown viewers that block data URLs, disable embedding, save, and share the Markdown with its local images.
 
 Folio stores table widths and image sizes in adjacent `folio:table:v1` and `folio:image:v1` HTML comments. Other Markdown viewers can display the content at their default sizes; deleting the comments restores automatic sizing in Folio. Keep each comment next to its table or image.
+
+Editing supports static PNG, JPEG and WebP up to 20 MiB, 16,384 pixels per side and 32 million pixels total. The original file stays intact. Edits are encoded once on export or application and may omit metadata. Linked images get a new file in `assets` and follow your embedding preference when you save the document.
 
 Switching modes without editing preserves the document. Rendered edits may normalize Markdown punctuation and spacing; use Source view when exact Markdown syntax matters. Unsupported HTML, reference syntax, and front matter are preserved as source sections. External images are not loaded automatically; local images must be inside the document folder.
 

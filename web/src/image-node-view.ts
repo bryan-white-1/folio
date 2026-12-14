@@ -3,6 +3,8 @@ import type { Node } from '@milkdown/kit/prose/model';
 import { NodeSelection } from '@milkdown/kit/prose/state';
 import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
 import { validWidth } from './layout-metadata';
+import { editImage } from './image-editor';
+import { editableSource } from './image-transform';
 
 export function imageNodeView(node: Node, view: EditorView, getPos: () => number | undefined, documentId: () => string, commit: (change: () => void) => void): NodeView {
   const dom = document.createElement('span'); dom.className = 'folio-image'; dom.contentEditable = 'false';
@@ -12,7 +14,8 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
   const unit = document.createElement('span'); unit.textContent = 'px';
   const reset = document.createElement('button'); reset.type = 'button'; reset.textContent = t('원본'); reset.title = t('이미지 원본 크기로 복원'); reset.setAttribute('aria-label', reset.title);
   const handle = document.createElement('button'); handle.type = 'button'; handle.className = 'image-resize-handle'; handle.title = t('드래그로 크기 조절 · 방향키로 10px 조절'); handle.setAttribute('aria-label', t('이미지 크기 조절'));
-  controls.append(input, unit, reset); dom.append(img, controls, handle);
+  const edit = document.createElement('button'); edit.type = 'button'; edit.textContent = t('이미지 편집');
+  controls.append(input, unit, reset, edit); dom.append(img, controls, handle);
   let drag: { x: number; width: number; value: number; pointer: number; moved: boolean } | null = null;
   const paint = (width: number | null) => {
     dom.style.width = validWidth(width) ? `${width}px` : '';
@@ -23,6 +26,7 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
     if (next.type.name !== 'image') return false;
     node = next;
     const src = String(node.attrs.src ?? '');
+    edit.hidden = !editableSource(src) || (!/^data:/i.test(src) && document.documentElement.dataset.nativeShell !== 'true');
     let resolved = src;
     try {
       const url = new URL(src, 'https://document.local/');
@@ -46,6 +50,15 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
     else { input.reportValidity(); paint(node.attrs.width); }
   });
   reset.addEventListener('click', () => setWidth(null));
+  edit.onclick = () => {
+    const id = documentId(), selected = node, doc = view.state.doc;
+    void editImage({ documentId: id, src: node.attrs.src, replace(src) {
+      const pos = getPos();
+      if (id !== documentId() || view.state.doc !== doc || pos === undefined || doc.nodeAt(pos) !== selected)
+        throw new Error(t('문서가 변경되었습니다.'));
+      commit(() => view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...selected.attrs, src })));
+    } });
+  };
   img.addEventListener('click', () => {
     const pos = getPos(); if (pos === undefined) return;
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos))); view.focus();

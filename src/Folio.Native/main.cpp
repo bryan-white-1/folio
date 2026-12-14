@@ -215,15 +215,18 @@ struct App : DocumentState {
         COMDLG_FILTERSPEC openFiles[] = {{allLabel.c_str(), L"*.*"}, {imageLabel.c_str(), L"*.png;*.jpg;*.jpeg;*.jfif;*.gif;*.webp;*.svg"}};
         COMDLG_FILTERSPEC images[] = {{imageLabel.c_str(), L"*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp"}};
         COMDLG_FILTERSPEC wordFiles[] = {{L"Microsoft Word (*.docx)", L"*.docx"}};
-        dialog->SetTitle(wide(tr(word ? "Word 문서로 내보내기…" : save ? "다른 이름으로 저장" : image ? "이미지 삽입" : "열기")).c_str());
+        auto suffix = fs::path(suggestedName).extension().wstring();
+        auto pattern = L"*" + suffix;
+        COMDLG_FILTERSPEC copyFiles[] = {{imageLabel.c_str(), pattern.c_str()}};
+        dialog->SetTitle(wide(tr(word ? "Word 문서로 내보내기…" : save && image ? "사본 저장" : save ? "다른 이름으로 저장" : image ? "이미지 삽입" : "열기")).c_str());
         dialog->SetOkButtonLabel(wide(tr(save ? "저장" : "열기")).c_str());
-        dialog->SetFileTypes(word || image ? 1 : 2, word ? wordFiles : image ? images : save ? docs : openFiles);
+        dialog->SetFileTypes(word || image ? 1 : 2, word ? wordFiles : image ? (save ? copyFiles : images) : save ? docs : openFiles);
         DWORD options;
         dialog->GetOptions(&options);
         dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR |
                            (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
         if (save) {
-            dialog->SetDefaultExtension(word ? L"docx" : textMode ? L"txt" : L"md");
+            dialog->SetDefaultExtension(image ? suffix.c_str() + 1 : word ? L"docx" : textMode ? L"txt" : L"md");
             dialog->SetFileName(!suggestedName.empty() ? suggestedName.c_str() : path.empty() ? wide(tr(textMode ? "새 문서.txt" : "새 문서.md")).c_str() : path.filename().c_str());
         }
         if (!path.empty()) {
@@ -406,6 +409,41 @@ struct App : DocumentState {
         CloseClipboard();
         return ok;
     }
+    void imageEdit(const Json &m) {
+        Json reply = Json::object({{"type", "imageEditResult"}, {"documentId", documentId}, {"requestId", m["requestId"]}});
+        try {
+            if (busy || (textMode && !preview) || m["documentId"].str() != documentId)
+                throw std::runtime_error("문서가 변경되었습니다.");
+            const auto op = m["op"].str();
+            if (op == "read") {
+                reply["data"] = preview ? imageDataUrl(*preview, imageExtension(*preview))
+                                        : MarkdownImages::embedFile(imageDocument(), m["path"].str());
+            } else if (op == (preview ? "copy" : "asset")) {
+                const auto data = m["data"].str();
+                if (data.size() > 28 * 1024 * 1024) throw std::runtime_error("이미지는 20MB 이하로 삽입하세요");
+                const auto bytes = base64(data);
+                const auto ext = imageExtension(bytes);
+                if (ext != ".png" && ext != ".jpg" && ext != ".webp")
+                    throw std::runtime_error("이미지를 읽을 수 없습니다.");
+                if (preview) {
+                    struct ResetBusy { bool &flag; ~ResetBusy() { flag = false; } } reset{busy};
+                    busy = true;
+                    auto chosen = pick(true, true, path.stem().wstring() + L"-edited" + wide(ext));
+                    if (chosen) {
+                        saveImageCopy(path, *chosen, bytes);
+                        reply["data"] = "saved";
+                        toast("이미지 사본을 저장했습니다.");
+                    }
+                } else {
+                    auto assets = importImages(imageDocument(), {bytes});
+                    reply["data"] = assets.array().front();
+                }
+            } else throw std::runtime_error("이미지를 읽을 수 없습니다.");
+        } catch (const std::exception &e) {
+            reply["error"] = tr(e.what());
+        }
+        post(reply);
+    }
     void images(Json message, bool picker) {
         auto id = message["requestId"].str();
         Json paths = Json::Array{};
@@ -466,7 +504,15 @@ struct App : DocumentState {
                 arg = utf8((path.parent_path() / target).lexically_normal().wstring());
                 name = "openPath";
             }
-            if (name == "exportWord") {
+            if (name == "openHtmlBrowser") {
+                if (textMode && htmlPath(path) && fs::is_regular_file(path) &&
+                    MessageBoxW(hwnd, wide(tr("브라우저에서 저장된 파일을 엽니다. 스크립트가 실행될 수 있습니다. 계속하시겠습니까?")).c_str(),
+                                L"Folio", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES) {
+                    if (reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+                        toast("브라우저에서 파일을 열 수 없습니다.");
+                }
+                busy = false;
+            } else if (name == "exportWord") {
                 if (!preview && !textMode && !wordExport) {
                     auto chosen = pick(true, false, (path.empty() ? std::wstring(L"document") : path.stem().wstring()) + L".docx", true);
                     if (chosen) {
@@ -602,6 +648,7 @@ struct App : DocumentState {
         }
         if (!m["documentId"].null() && m["documentId"].str() != documentId)
             return;
+        if (type == "imageEdit") { imageEdit(m); return; }
         if (preview && (type == "changed" || type == "snapshot" || type == "importImages")) return;
         if (type == "reloadResult") {
             auto it = snapshots.find(m["requestId"].str());
@@ -692,15 +739,23 @@ struct App : DocumentState {
         env->CreateWebResourceResponse(nullptr, 404, L"Not Found", L"Cache-Control: no-store",
                                        response.put());
         try {
-            std::string prefix = "https://document.local/";
-            if (url.starts_with(prefix)) {
+            const bool html = url.starts_with("https://html.folio.invalid/");
+            const std::string prefix = html ? "https://html.folio.invalid/" + documentId + "/" : "https://document.local/";
+            // A late request must never fall through to a different tab.
+            if (url.starts_with(prefix) && (!html || (textMode && htmlPath(path)))) {
                 std::wstring mime;
                 std::string asset;
                 if (preview) {
                     if (url == previewUrl()) mime = previewMime(path);
                 } else {
                     auto target = contained(imageDocument().parent_path(), url.substr(prefix.size()));
-                    mime = upper(target.extension().wstring()) == L".BMP" ? L"image/bmp" : previewMime(target);
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT context{};
+                    args->get_ResourceContext(&context);
+                    const auto ext = upper(target.extension().wstring());
+                    if (html && context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET && ext == L".CSS")
+                        mime = L"text/css; charset=utf-8";
+                    else if (context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE)
+                        mime = ext == L".BMP" ? L"image/bmp" : previewMime(target);
                     if (!mime.empty()) asset = readBytes(target, 20 * 1024 * 1024);
                 }
                 if (!mime.empty()) {
@@ -789,6 +844,17 @@ struct App : DocumentState {
                                             })
                                             .get(),
                                         &token);
+                                    web->add_FrameNavigationStarting(
+                                        callback<ICoreWebView2NavigationStartingEventHandler>(
+                                            [](ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *a) {
+                                                CoString u;
+                                                a->get_Uri(u.put());
+                                                if (u.str() != "about:srcdoc" && u.str() != "about:blank")
+                                                    a->put_Cancel(TRUE);
+                                                return S_OK;
+                                            })
+                                            .get(),
+                                        &token);
                                     web->add_NewWindowRequested(
                                         callback<ICoreWebView2NewWindowRequestedEventHandler>(
                                             [](ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *a) {
@@ -827,6 +893,15 @@ struct App : DocumentState {
                                         &token);
                                     web->AddWebResourceRequestedFilter(
                                         L"https://document.local/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE);
+                                    Com<ICoreWebView2_22> web22;
+                                    web.query(web22);
+                                    if (web22)
+                                        web22->AddWebResourceRequestedFilterWithRequestSourceKinds(
+                                            L"https://html.folio.invalid/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                                            COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL);
+                                    else
+                                        web->AddWebResourceRequestedFilter(
+                                            L"https://html.folio.invalid/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
                                     web->add_WebResourceRequested(
                                         callback<ICoreWebView2WebResourceRequestedEventHandler>(
                                             [this](ICoreWebView2 *,

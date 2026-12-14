@@ -113,6 +113,13 @@ int main() {
     p["EmbedImages"] = false;
     savePreferences(p);
     require(!loadPreferences()["EmbedImages"].boolean(true), "Embedding opt-out persists");
+    auto photo = root / L"photo.png", copy = root / L"photo-edited.PNG";
+    writeNew(photo, "original");
+    rejects([&] { saveImageCopy(photo, photo, png); });
+    rejects([&] { saveImageCopy(photo, root / L"wrong.jpg", png); });
+    saveImageCopy(photo, copy, png);
+    rejects([&] { saveImageCopy(photo, copy, png); });
+    require(readBytes(copy) == png && readBytes(photo) == "original", "Edited image requires a new file");
     auto embedded = importImages(root / L"single" / L"document.md", {png}, true).array()[0].str();
     require(embedded.starts_with("data:image/png;base64,") && base64(embedded.substr(22)) == png &&
             !fs::exists(root / L"single"), "Lossless inline import without a sidecar");

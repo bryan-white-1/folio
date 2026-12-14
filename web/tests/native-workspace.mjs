@@ -56,6 +56,25 @@ try {
   await packet({type:'command', name:'closeTab', path:payloadId});
   await waitFor(async () => (await host()).tabs.length === 1 && (await state()).documentId === mdId, 'Continue opening and closing after long JSON');
   tests.push('Switch from a large single-line JSON file to Python and resume both tabs');
+  {
+    const html = path.join(project, 'report.HTM');
+    const markup = '<link rel="stylesheet" href="src/report.css"><h1>Report</h1><img src="src/그림.svg"><img src="../outside.svg">';
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="27" height="10"><rect width="27" height="10"/></svg>';
+    await writeFile(html, markup);
+    await writeFile(path.join(project, 'src', 'report.css'), 'h1{color:rgb(23,45,67)}');
+    await writeFile(path.join(project, 'src', '그림.svg'), svg);
+    await writeFile(path.join(profile, 'outside.svg'), svg);
+    await open(html);
+    const frame = page.frameLocator('#html-preview');
+    await frame.locator('h1').waitFor();
+    await waitFor(async () => (await frame.locator('h1').evaluate(el => getComputedStyle(el).color)) === 'rgb(23, 45, 67)', 'stylesheet', 4000);
+    await waitFor(async () => await frame.locator('img').first().evaluate(img => img.naturalWidth === 27), 'Local image');
+    assert.equal(await frame.locator('img').last().evaluate(img => img.naturalWidth), 0);
+    assert.equal((await state()).text, markup);
+    await packet({type:'command',name:'closeTab',path:(await state()).documentId});
+    await waitFor(async () => (await state()).documentId === mdId, 'Return from HTML');
+    tests.push('Sandboxed HTML preview with local stylesheet, Unicode image and parent path rejection');
+  }
   for (let visit = 0; visit < 2; visit++) {
     await page.getByRole('link', {name:'greet'}).click();
     await waitFor(async () => (await host()).path === py && await page.evaluate(() =>
@@ -128,6 +147,18 @@ try {
     await waitFor(async () => (await state()).kind === 'image' && await img.evaluate(el => el.naturalWidth) === width, 'Decode ' + path.extname(file));
     assert(await page.locator('[data-host-command=save]').isDisabled());
     assert(!(await page.locator('#editor-scroll').isVisible()));
+    if (width === 24) {
+      await page.locator('#image-edit').click();
+      await page.locator('.ie-stage').waitFor();
+      await page.locator('[data-action=right]').click();
+      assert(await page.locator('[data-action=apply]').isEnabled());
+      await page.locator('[data-action=cancel]').click();
+    } else if (file.endsWith('.webp')) {
+      await page.locator('#image-edit').click();
+      await page.locator('.image-editor .ie-error').waitFor();
+      assert(await page.locator('[data-action=apply]').isDisabled());
+      await page.locator('[data-action=cancel]').click();
+    } else assert(!(await page.locator('#image-edit').isVisible()));
     if (file === svgFile) {
       const fittedWidth = (await img.boundingBox()).width;
       assert(fittedWidth < width);
@@ -165,7 +196,29 @@ try {
     await packet({type:'command',name:'closeTab'});
     await waitFor(async () => (await state()).documentId === mdId, 'Close image tab');
   }
-  tests.push('Read-only PNG, JPEG aliases, animated GIF/WebP and SVG open from the tree and switch between fit and 100%');
+  tests.push('PNG and JPEG editing, original preservation, animation and SVG protection, preview zoom');
+  const pictureDoc = path.join(project, 'images.md');
+  const pictureText = '![One](snapshot.PNG)<!-- folio:image:v1 width=240 -->\n\n![Two](snapshot.PNG)\n';
+  await writeFile(pictureDoc, pictureText);
+  await open(pictureDoc);
+  const picture = page.locator('.folio-image').first();
+  await picture.hover();
+  await picture.getByRole('button', {name:'이미지 편집'}).click();
+  await page.locator('.ie-stage').waitFor();
+  await page.locator('[data-action=right]').click();
+  await page.locator('[data-action=apply]').click();
+  await waitFor(async () => (await state()).text.includes('assets/'), 'Create edited image asset');
+  const changed = (await state()).text;
+  assert(changed.includes('![Two](snapshot.PNG)'));
+  const relative = changed.match(/assets\/[\w-]+\.png/)[0];
+  const edited = await readFile(path.join(project,relative));
+  assert.equal(edited.readUInt32BE(20),24);
+  assert.deepEqual(await readFile(images[1][0]),images[1][1]);
+  await page.locator('#undo').click();
+  await waitFor(async () => (await state()).text === pictureText, 'Undo edited image');
+  await packet({type:'command',name:'closeTab'});
+  await waitFor(async () => (await state()).documentId === mdId, 'Close image document');
+  tests.push('Linked image replacement writes a rotated asset and preserves the source and repeated references');
   await edit('\nunsaved markdown');
   await open(py); const pyId=(await state()).documentId;
   assert.equal((await state()).kind,'text'); assert.equal((await state()).language,'python'); await edit('!');

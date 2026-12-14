@@ -16,7 +16,8 @@ import { EditorState, Compartment } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
 import { syntaxHighlighting, defaultHighlightStyle, HighlightStyle, indentUnit, bracketMatching } from '@codemirror/language';
-import { search, searchKeymap, openSearchPanel } from '@codemirror/search';
+import { closeSearchPanel, search, searchKeymap } from '@codemirror/search';
+import { createSourceSearch, openSourceSearch } from './source-search';
 import { analyze, codeBlocks, DocumentModel, type Heading, type TextChange } from './document';
 import { codeBlockView } from './mermaid-node-view';
 import { refreshDiagrams } from './mermaid-renderer';
@@ -28,6 +29,8 @@ import { sourceColorStatus, sourceColorChanges, stripTextColors } from './text-c
 import { configureLayout, layoutConstraints } from './layout-schema';
 import { imageNodeView } from './image-node-view';
 import { installImagePreview } from './image-preview';
+import { createHtmlPreview, type HtmlView } from './html-preview';
+import { dismissImageEditor } from './image-editor';
 import './style.css';
 import './layout.css';
 import './mermaid.css';
@@ -57,6 +60,9 @@ translateUi(document.body);
 installNativeShell(bridge, exportWithoutColor);
 $('editor-file-icon').append(fileIcon('.md'));
 const imagePreview = installImagePreview();
+const nativeHtml = !!bridge && new URLSearchParams(location.search).get('native') === '1';
+const htmlPreview = createHtmlPreview(nativeHtml);
+let htmlView: HtmlView | undefined;
 document.documentElement.dataset.host = bridge ? 'windows' : 'browser';
 let model = new DocumentModel();
 let kind: 'markdown' | 'text' | 'image' = 'markdown';
@@ -64,7 +70,7 @@ let textLanguage: TextLanguage = 'markdown', languageOverride = false, wrap = tr
 let fileBom = false, fileNewline = '\n';
 const languageConfig = new Compartment(), wrapConfig = new Compartment(), indentConfig = new Compartment();
 type Session = { model: DocumentModel; mode: 'rendered' | 'source'; kind: 'markdown' | 'text'; language: TextLanguage; override: boolean; wrap: boolean; indentation: string; source: EditorState; rendered: ReturnType<Selection['toJSON']> | null; scroll: number; sourceTop: number; sourceLeft: number };
-const sessions = new Map<string, Session>();
+const sessions = new Map<string, Session & { htmlView?: HtmlView; htmlScroll: number }>();
 let documentId = 'welcome';
 let mode: 'rendered' | 'source' = 'rendered';
 let editor: Editor;
@@ -97,12 +103,21 @@ const sourceHighlight = HighlightStyle.define([
 ]);
 function createSourceState(filename: string): EditorState {
   return EditorState.create({ doc: model.text, selection: { anchor: model.cursor }, extensions: [
-    lineNumbers(), highlightActiveLine(), drawSelection(), languageConfig.of(languageExtension(textLanguage, filename)), bracketMatching(), indentConfig.of(indentUnit.of(indentation)), syntaxHighlighting(sourceHighlight), search(),
+    lineNumbers(), highlightActiveLine(), drawSelection(), languageConfig.of(languageExtension(textLanguage, filename)), bracketMatching(), indentConfig.of(indentUnit.of(indentation)), syntaxHighlighting(sourceHighlight),
+    EditorState.allowMultipleSelections.of(true), search({ createPanel: createSourceSearch }),
     keymap.of([...defaultKeymap, indentWithTab, ...searchKeymap]), wrapConfig.of(wrap ? EditorView.lineWrapping : []),
     EditorView.contentAttributes.of({ 'aria-label': t('Markdown 원문'), spellcheck: 'false' }),
     EditorView.updateListener.of(update => {
       if (syncing || kind === 'image') return;
-      if (update.docChanged) { const changes: TextChange[] = []; update.changes.iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() })); model.change(update.state.doc.toString(), 'source', update.state.selection.main.head, Date.now(), changes); schedulePublish(); }
+      if (update.docChanged) {
+        const replacing = update.transactions.some(tr => tr.isUserEvent('input.replace'));
+        const changes: TextChange[] = [];
+        update.changes.iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() }));
+        if (replacing) model.breakGroup();
+        model.change(update.state.doc.toString(), 'source', update.state.selection.main.head, Date.now(), changes);
+        if (replacing) model.breakGroup();
+        schedulePublish();
+      }
       if (update.selectionSet) { model.cursor = update.state.selection.main.head; selectHeading(model.cursor); }
       if (update.selectionSet && !update.docChanged && kind === 'markdown') {
         formatToolbar?.update(); updateCommandButtons();
@@ -133,15 +148,23 @@ function configureDocument() {
 function updateDocumentControls() {
   document.documentElement.dataset.documentKind = kind;
   if (!bridge) $('editor-file-icon').replaceChildren(fileIcon($('document-name').textContent ?? '', kind));
-  textTools.hidden = kind !== 'text'; textStatus.hidden = kind !== 'text';
+  textTools.hidden = kind !== 'text' || htmlView === 'preview'; textStatus.hidden = textTools.hidden;
   document.querySelector<HTMLElement>('.format-tools')!.hidden = kind === 'text';
-  document.querySelector<HTMLElement>('.mode-switch')!.hidden = kind === 'text';
-  $('rendered-editor').hidden = mode !== 'rendered'; $('source-editor').hidden = mode !== 'source';
-  $('rendered-mode').setAttribute('aria-selected', String(mode === 'rendered')); $('source-mode').setAttribute('aria-selected', String(mode === 'source'));
+  document.querySelector<HTMLElement>('.mode-switch')!.hidden = kind === 'text' && !htmlView;
+  $('html-tools').hidden = !htmlView || htmlView === 'source';
+  $('html-open').hidden = !nativeHtml;
+  $('html-preview-mode').hidden = $('html-split-mode').hidden = !htmlView;
+  $('rendered-mode').hidden = !!htmlView;
+  $('html-preview-mode').setAttribute('aria-selected', String(htmlView === 'preview'));
+  $('html-split-mode').setAttribute('aria-selected', String(htmlView === 'split'));
+  $('rendered-editor').hidden = mode !== 'rendered'; $('source-editor').hidden = mode !== 'source' || htmlView === 'preview';
+  $('rendered-mode').setAttribute('aria-selected', String(mode === 'rendered')); $('source-mode').setAttribute('aria-selected', String((htmlView ?? mode) === 'source'));
+  if (htmlView) document.documentElement.dataset.htmlView = htmlView;
+  else delete document.documentElement.dataset.htmlView;
   languageSelect.value = textLanguage; indentSelect.value = indentation; wrapButton.setAttribute('aria-pressed', String(wrap));
   source.contentDOM.setAttribute('aria-label', t(kind === 'text' ? 'Text 편집' : 'Markdown 원문'));
   const footerType = document.querySelector<HTMLElement>('#app > footer .footer-separator + span');
-  if (footerType) footerType.textContent = kind === 'text' ? 'Text' : 'Markdown';
+  if (footerType) footerType.textContent = htmlView ? 'HTML' : kind === 'text' ? 'Text' : 'Markdown';
   updateTextStatus();
 }
 function updateTextStatus() {
@@ -188,6 +211,7 @@ function publish() {
   clearTimeout(updateTimer);
   ({ headings } = analysis());
   updateChrome();
+  if (htmlView && htmlView !== 'source') htmlPreview.show(model.text, documentId);
   send({ type: 'changed', ...snapshot(), mode, cursor: model.cursor, headings });
   selectHeading(model.cursor);
 }
@@ -237,8 +261,22 @@ async function settleComposition() {
     document.addEventListener('compositionend', () => setTimeout(resolve, 0), { once: true });
   });
 }
+async function switchHtmlView(next: HtmlView) {
+  if (!htmlView || htmlView === next) return;
+  await settleComposition();
+  model.breakGroup();
+  if (next === 'preview') closeSearchPanel(source);
+  htmlView = next;
+  updateDocumentControls();
+  if (next === 'source') htmlPreview.clear(htmlPreview.scroll);
+  else htmlPreview.show(model.text, documentId);
+  if (next === 'preview') $('html-preview-mode').focus();
+  else { source.requestMeasure(); source.focus(); }
+}
 async function switchMode(next: typeof mode) {
+  if (htmlView) return switchHtmlView(htmlView === 'preview' || next === 'source' ? 'source' : 'preview');
   if (kind !== 'markdown' || mode === next) return;
+  if (mode === 'source') closeSearchPanel(source);
   renderedSearch?.close(false);
   formatToolbar?.close();
   await settleComposition(); flushRendered(); model.breakGroup();
@@ -309,6 +347,7 @@ async function jump(id: string) {
   selectHeading(h.from);
 }
 async function history(redo = false) {
+  if (htmlView === 'preview') return;
   formatToolbar?.close();
   await settleComposition(); flushRendered();
   if (!(redo ? model.redo() : model.undo())) return;
@@ -641,12 +680,16 @@ async function receive(packet: HostPacket) {
       break;
     }
     case 'load': {
+      dismissImageEditor();
+      closeSearchPanel(source);
       pendingImage = null; renderedSearch?.close(false, true); formatToolbar?.close();
       await settleComposition(); flushRendered(); clearTimeout(updateTimer); model.breakGroup();
-      if (packet.session && kind !== 'image') sessions.set(documentId, { model, mode, kind, language: textLanguage, override: languageOverride, wrap, indentation, source: source.state,
+      if (packet.session && kind !== 'image') sessions.set(documentId, { model, mode, kind, htmlView, htmlScroll: htmlPreview.scroll, language: textLanguage, override: languageOverride, wrap, indentation, source: source.state,
         rendered: kind === 'markdown' ? editor.action(ctx => ctx.get(editorViewCtx).state.selection.toJSON()) : null,
         scroll: $('editor-scroll').scrollTop, sourceTop: source.scrollDOM.scrollTop, sourceLeft: source.scrollDOM.scrollLeft });
       dismissDiagramViewer(); refreshDiagrams(true);
+      const previous = packet.resume ? sessions.get(packet.documentId) : undefined;
+      htmlPreview.clear(previous?.htmlScroll); htmlView = undefined; delete document.documentElement.dataset.htmlView;
       documentId = packet.documentId; cachedRevision = -1;
       if (packet.kind === 'image') {
         kind = 'image'; mode = 'source'; model = new DocumentModel(); textLanguage = 'plain';
@@ -657,8 +700,8 @@ async function receive(packet: HostPacket) {
         send({ type: 'loaded' }); break;
       }
       imagePreview.hide();
-      const previous = packet.resume ? sessions.get(documentId) : undefined;
       kind = previous?.kind ?? packet.kind ?? (packet.session || !bridge ? documentKind(packet.name) : 'markdown');
+      if (kind === 'text' && detectLanguage(packet.name) === 'html') htmlView = previous?.htmlView ?? 'preview';
       languageOverride = previous?.override ?? !!packet.languageOverride;
       textLanguage = previous?.language ?? (languageOverride && languages.includes(packet.language) ? packet.language : detectLanguage(packet.name));
       wrap = previous?.wrap ?? packet.wrap ?? kind === 'markdown'; indentation = previous?.indentation ?? packet.indentation ?? '    ';
@@ -679,7 +722,8 @@ async function receive(packet: HostPacket) {
       lastHeadingId = null; publish();
       $('editor-scroll').scrollTop = previous?.scroll ?? 0;
       source.scrollDOM.scrollTop = previous?.sourceTop ?? 0; source.scrollDOM.scrollLeft = previous?.sourceLeft ?? 0;
-      if (mode === 'source') source.focus();
+      if (htmlView === 'preview') $('html-preview-mode').focus();
+      else if (mode === 'source') source.focus();
       send({ type: 'loaded' }); break;
     }
     case 'goToLine': {
@@ -703,13 +747,14 @@ async function receive(packet: HostPacket) {
       const renderedHead = mode === 'rendered' ? editor.action(ctx => ctx.get(editorViewCtx).state.selection.head) : 0;
       const top = source.scrollDOM.scrollTop, left = source.scrollDOM.scrollLeft, renderedTop = $('editor-scroll').scrollTop;
       clearTimeout(updateTimer); renderedSearch?.close(false, true); formatToolbar?.close();
-      pendingImage = null; dismissDiagramViewer(); refreshDiagrams(true);
+      pendingImage = null; dismissImageEditor(); dismissDiagramViewer(); refreshDiagrams(true);
       model.load(packet.text); fileBom = packet.bom; fileNewline = packet.newline;
       refreshSource(); refreshRendered();
       if (mode === 'source') {
         const target = source.state.doc.line(Math.min(line.number, source.state.doc.lines));
         source.dispatch({ selection: { anchor: Math.min(target.from + column, target.to) } });
-        source.focus(); source.scrollDOM.scrollTo(left, top);
+        if (htmlView !== 'preview') source.focus();
+        source.scrollDOM.scrollTo(left, top);
       } else {
         editor.action(ctx => {
           const view = ctx.get(editorViewCtx);
@@ -719,6 +764,7 @@ async function receive(packet: HostPacket) {
         });
         $('editor-scroll').scrollTop = renderedTop;
       }
+      if (htmlView && htmlView !== 'source') htmlPreview.show(model.text, documentId, true);
       publish();
       send({ type: 'reloadResult', requestId: packet.requestId, applied: true });
       break;
@@ -736,6 +782,9 @@ async function receive(packet: HostPacket) {
       model.markSaved(packet.text); $('document-name').textContent = packet.name;
       if (packet.kind && kind !== packet.kind) { await settleComposition(); flushRendered(); kind = packet.kind; model.preserveEndings = kind === 'text'; if (kind === 'text') { mode = 'source'; model.endings = (packet.fileText ?? packet.text).match(/\r\n|\r|\n/g) ?? []; model.newline = packet.newline ?? '\n'; model.revision++;  } model.markSaved(kind === 'text' ? packet.fileText ?? packet.text : packet.text); }
       if (!languageOverride) textLanguage = detectLanguage(packet.name);
+      htmlView = kind === 'text' && detectLanguage(packet.name) === 'html' ? htmlView ?? 'preview' : undefined;
+      if (!htmlView) htmlPreview.clear();
+      else if (htmlView !== 'source') htmlPreview.show(model.text, documentId, true);
       configureDocument(); publish(); toast(t('문서를 저장했습니다')); break;
     case 'snapshot':
       await settleComposition(); flushRendered(); publish(); send({ type: 'snapshot', requestId: packet.requestId, ...snapshot(), destinations: packet.forSave && kind === 'markdown' ? imageDestinations(model.text, packet.embedImages === true) : undefined, mode, cursor: model.cursor }); break;
@@ -753,9 +802,10 @@ async function receive(packet: HostPacket) {
     case 'redo': await history(true); break;
     case 'find':
       if (kind === 'image') break;
+      if (htmlView === 'preview') await switchHtmlView('split');
       formatToolbar?.close();
       await settleComposition(); flushRendered();
-      if (mode === 'source') openSearchPanel(source); else renderedSearch?.open();
+      if (mode === 'source') openSourceSearch(source, packet.replace === true); else renderedSearch?.open();
       break;
     case 'toast': toast(packet.message); break;
     case 'requestImage': await command('image'); break;
@@ -831,6 +881,10 @@ installImageClipboard({ begin: beginImageRequest,
 });
 document.addEventListener('compositionend', () => { composing = false; if (mode === 'rendered') schedulePublish(); });
 $('rendered-mode').onclick = () => void switchMode('rendered');
+$('html-preview-mode').onclick = () => void switchHtmlView('preview');
+$('html-split-mode').onclick = () => void switchHtmlView('split');
+$('html-refresh').onclick = () => htmlPreview.show(model.text, documentId, true);
+$('html-open').onclick = () => send({ type: 'command', name: 'openHtmlBrowser' });
 $('source-mode').onclick = () => void switchMode('source');
 $('undo').onclick = () => void history(); $('redo').onclick = () => void history(true);
 $('find').onclick = () => void receive({ type: 'find' });
@@ -874,6 +928,7 @@ document.addEventListener('keydown', e => {
   if (e.target instanceof Element && e.target.closest('.mermaid-viewer')) return;
   if (e.isComposing || composing) return;
   if (mode === 'rendered' && renderedSearch?.handleKeydown(e)) return;
+  if (e.target instanceof Element && e.target.closest('.cm-search') && !['f', 'h', 's', 'o', 'n'].includes(e.key.toLowerCase())) return;
   if (e.target instanceof Element && e.target.closest('#rendered-search') && e.key.toLowerCase() !== 'f') return;
   const inEditor = e.target instanceof Element && !!e.target.closest('.ProseMirror, .cm-editor');
   if (inEditor && mode === 'rendered') {
@@ -914,6 +969,9 @@ document.addEventListener('keydown', e => {
   else if (key === 'z' || key === 'y') { e.preventDefault(); e.stopImmediatePropagation(); void history(key === 'y' || e.shiftKey); }
   else if (key === 'm' && e.shiftKey) { e.preventDefault(); void switchMode(mode === 'source' ? 'rendered' : 'source'); }
   else if (key === 'f') { e.preventDefault(); e.stopImmediatePropagation(); void receive({ type: 'find' }); }
+  else if (key === 'h' && !e.altKey && !e.shiftKey && mode === 'source' && kind !== 'image') {
+    e.preventDefault(); e.stopImmediatePropagation(); void receive({ type: 'find', replace: true });
+  }
   else if (kind === 'markdown' && ['b', 'i'].includes(key)) { e.preventDefault(); e.stopImmediatePropagation(); void command(key === 'b' ? 'bold' : 'italic'); }
 }, true);
 function selectContextCell(event: MouseEvent) {

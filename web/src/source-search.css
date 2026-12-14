@@ -1,0 +1,77 @@
+#source-editor .cm-panels-bottom { border-top:1px solid var(--line) }
+#source-editor .cm-search {
+  container-type:inline-size;
+  padding:5px 10px;
+  font:13px/1.3 "Segoe UI Variable","Segoe UI","Malgun Gothic",sans-serif;
+  background:var(--surface);
+}
+.cm-search :is(.find-row,.replace-row) {
+  --toggle:76px;
+  --field:clamp(160px,100cqi - 320px,284px);
+  display:flex; align-items:center; gap:3px;
+}
+#source-editor .cm-search button,#source-editor .cm-search input {
+  margin:0; height:28px; color:var(--text); font:inherit;
+}
+#source-editor .cm-search button {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+  min-width:28px; padding:0 4px; font-size:12px; white-space:nowrap;
+}
+#source-editor .cm-search button:focus-visible { outline-offset:-2px }
+#source-editor .cm-search button[name=expand] { width:var(--toggle); gap:3px }
+.cm-search [name=expand][aria-expanded=true] svg { transform:rotate(90deg) }
+#source-editor .cm-search input {
+  width:var(--field); min-width:0; padding:0 8px;
+  border:1px solid var(--line); background:var(--paper);
+}
+#source-editor .cm-search input:focus { outline:1px solid var(--accent); outline-offset:-1px }
+.cm-search .find-flags {
+  display:flex; align-items:center; height:26px;
+  margin-left:-88px; position:relative;
+}
+#source-editor .cm-search input[name=search] { padding-right:90px }
+#source-editor .cm-search .find-flags button { height:24px; font-weight:600 }
+.cm-search [name=word] u { text-underline-offset:2px }
+#source-editor .cm-search button[aria-pressed=true],
+#source-editor .cm-search [name=more][aria-expanded=true] {
+  background:var(--selection); color:var(--accent); box-shadow:inset 0 -2px var(--accent);
+}
+.cm-search output {
+  min-width:50px; text-align:center; white-space:nowrap;
+  font-size:12px; font-variant-numeric:tabular-nums;
+}
+.cm-search output.empty { color:light-dark(#b42318,#ffa69d) }
+#source-editor .cm-search [name=more] { display:none }
+.cm-search .replace-row { margin-top:4px; padding-left:calc(var(--toggle) + 3px); gap:5px }
+#source-editor .cm-search .replace-row button {
+  border:1px solid var(--line); background:var(--paper); padding:0 10px;
+}
+#source-editor .cm-search button:hover:not(:disabled) { background:var(--selection) }
+#source-editor .cm-searchMatch { background:light-dark(#ffedaa,#69571e); color:light-dark(#1f2937,#fff4c2) }
+#source-editor .cm-searchMatch-selected { background:light-dark(#ffca58,#ecad3d); color:#171717 }
+@container (max-width:540px) {
+  .cm-search :is(.find-row,.replace-row) { --toggle:28px; --field:clamp(160px,100cqi - 242px,284px) }
+  .cm-search [name=expand] span { display:none }
+}
+@container (max-width:440px) {
+  .cm-search .find-row { flex-wrap:wrap; gap:2px }
+  #source-editor .cm-search input[name=search] { flex:1 1 0; padding-right:6px }
+  #source-editor .cm-search [name=more] { display:inline-flex }
+  #source-editor .cm-search :is(.find-flags,[name=select]) { display:none }
+  #source-editor .find-row:has([name=more][aria-expanded=true]) :is(.find-flags,[name=select]) {
+    display:flex; order:1;
+  }
+  .cm-search .find-flags { flex-basis:calc(100% - 30px); justify-content:flex-end; margin:0 }
+  .cm-search .replace-row { gap:3px }
+  #source-editor .cm-search .replace-row button { padding:0 6px }
+  #source-editor .cm-search .replace-row input { flex:1 }
+}
+@container (max-width:285px) {
+  .cm-search .find-row { display:grid; grid-template-columns:28px 1fr repeat(3,28px) }
+  #source-editor .cm-search input[name=search] { grid-column:2/5; width:100% }
+  .cm-search [name=dismiss] { grid-area:1/5 }
+  .cm-search output { grid-column:1/3 }
+  .cm-search .find-flags { grid-column:1/5 }
+  .cm-search .replace-row { flex-wrap:wrap; padding:0 }
+  #source-editor .cm-search .replace-row input { flex-basis:100% }
+}

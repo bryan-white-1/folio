@@ -1,4 +1,14 @@
-Updated: 2026-12-14 08:27 KST (UTC+09:00)
+Updated: 2026-12-14 12:58 KST (UTC+09:00)
+
+# Folio 0.2.16 — HTML preview, image editing and source search
+
+- Open UTF-8 HTML and HTM files in **Preview**, edit the original in **Source**, or use **Split view** for live updates. Local stylesheets and images under the document folder are supported. Scripts and remote resources are blocked in Folio. **Open in browser** opens the saved file externally after confirmation.
+- Crop, resize, rotate and flip static PNG, JPEG and WebP images. Save a separate copy from an image tab or update a selected image in Markdown. Undo and redo are available during editing.
+- Use **Ctrl+F** to find and **Ctrl+H** to replace in Markdown source and Text tabs. The compact search panel supports regular expressions, case matching and selecting all matches.
+
+Windows x64 downloads include the online MSI, portable ZIP, SHA-256 checksums and MSI manifest. Close Folio before upgrading. The MSI downloads WebView2 if needed. Packages are unsigned.
+
+[Changes since 0.2.15](https://github.com/bryan-white-1/folio/compare/v0.2.15...v0.2.16)
 
 # Folio 0.2.15 — Word export and refreshed menus
 
