@@ -91,6 +91,10 @@ struct App : DocumentState {
                            {"preferences", prefs}, {"documentId", documentId}, {"kind", kind()}, {"tabs", tabs()}, {"root", utf8(workspaceRoot.wstring())}}));
     }
     void configuration() {
+        double currentZoom = 1;
+        controller->get_ZoomFactor(&currentZoom);
+        const auto zoom = prefs["WorkspaceZoom"].num(100) / 100.;
+        if (currentZoom != zoom) controller->put_ZoomFactor(zoom);
         post(Json::object({{"type", "theme"}, {"value", prefs["Theme"]}}));
         post(Json::object({{"type", "configuration"},
                            {"bodyLineHeight", prefs["BodyLineHeight"]},
@@ -720,7 +724,8 @@ struct App : DocumentState {
                 toast(clipboard(wide(text), html) ? "선택한 셀을 복사했습니다"
                                                   : "클립보드를 사용할 수 없습니다");
         } else if (type == "hostPreferences") {
-            for (auto key : {"EmbedImages", "BodyLineHeight", "OutlineLineHeight", "DocumentAlignment", "FontFamily", "SidebarWidth", "Language", "Theme"})
+            for (auto key : {"EmbedImages", "BodyLineHeight", "OutlineLineHeight", "DocumentAlignment", "FontFamily",
+                             "UiFontSize", "BodyFontSize", "WorkspaceZoom", "SidebarWidth", "Language", "Theme"})
                 if (!m["preferences"][key].null())
                     prefs[key] = m["preferences"][key];
             normalizePreferences(prefs);
@@ -825,6 +830,7 @@ struct App : DocumentState {
                                     Com<ICoreWebView2Settings> settings;
                                     web->get_Settings(settings.put());
                                     settings->put_IsStatusBarEnabled(FALSE);
+                                    settings->put_IsZoomControlEnabled(FALSE);
                                     settings->put_AreDefaultScriptDialogsEnabled(FALSE);
                                     settings->put_AreDevToolsEnabled(FALSE);
                                     settings->put_IsWebMessageEnabled(TRUE);

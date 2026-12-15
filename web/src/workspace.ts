@@ -23,7 +23,7 @@ function fileLabel(name: string, parent = '') {
   return label;
 }
 
-export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) {
+export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void, showPath: () => void) {
   const command = (name: string, path = '') => send({ type: 'command', name, path });
   const strip = document.createElement('div'); strip.className = 'document-tabs';
   const tabs = document.createElement('div'); tabs.className = 'tab-items'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', t('열린 파일'));
@@ -42,12 +42,14 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
   const list = document.createElement('div'); list.id = 'open-file-list'; list.hidden = true;
   list.setAttribute('role', 'menu'); list.setAttribute('aria-label', t('열린 파일 목록'));
   toggle.setAttribute('aria-haspopup', 'menu'); toggle.setAttribute('aria-controls', list.id); toggle.setAttribute('aria-expanded', 'false');
-  strip.append(tabs, nav, list); document.getElementById('app')!.prepend(strip);
+  strip.hidden = true;
+  strip.append(tabs, nav, list);
+  shell.querySelector('.host-new')!.before(strip);
   const banner = document.createElement('div'); banner.className = 'external-notice'; banner.hidden = true;
   const message = document.createElement('span'); message.setAttribute('role', 'status');
   const keep = document.createElement('button'); keep.textContent = t('계속 편집');
   const action = document.createElement('button');
-  banner.append(message, keep, action); strip.after(banner);
+  banner.append(message, keep, action); document.getElementById('app')!.prepend(banner);
   const dismissed = new Map<string, string>();
   const sidebar = shell.querySelector<HTMLElement>('.host-sidebar')!;
   const outline = document.createElement('div'); outline.className = 'outline-pane';
@@ -165,6 +167,7 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
   next.onclick = () => moveTab(1);
   function fitMenu() {
     list.style.setProperty('--available-height', `${Math.max(0, window.innerHeight - strip.getBoundingClientRect().bottom - 4)}px`);
+    list.style.right = `${Math.min(0, strip.getBoundingClientRect().right - list.offsetWidth - 8)}px`;
   }
   function showMenu(open: boolean) {
     list.hidden = !open; toggle.setAttribute('aria-expanded', String(open));
@@ -214,7 +217,8 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
       if (item.dirty) select.append('●');
       if (item.external) select.append('⚠');
       row.title = [item.name, item.path, item.external && t('외부 변경 · 다시 읽기 또는 저장 시 확인')].filter(Boolean).join('\n');
-      select.onclick = () => command('activateTab', item.id);
+      select.onclick = () => item.id === currentId ? showPath() : command('activateTab', item.id);
+      select.oncontextmenu = e => { e.preventDefault(); if (item.path) command('copySelectedPath', item.path); };
       select.onfocus = () => { focusedId = item.id; };
       select.onkeydown = e => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); moveTab(e.key === 'ArrowLeft' ? -1 : 1); }
@@ -231,7 +235,8 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void) 
       option.onclick = () => { showMenu(false); toggle.focus(); command('activateTab', item.id); };
       list.append(option);
     }
-    prev.disabled = next.disabled = entries.length < 2; toggle.disabled = !entries.length;
+    strip.hidden = !entries.length;
+    prev.hidden = next.hidden = entries.length < 2;
     if (restoreTabFocus) focusTab(entries.findIndex(item => item.id === focusedId));
     else if (changedDocument) tabs.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (!list.hidden) {

@@ -1,4 +1,4 @@
-Updated: 2026-12-14 12:58 KST (UTC+09:00)
+Updated: 2026-12-16 00:16 KST (UTC+09:00)
 
 # Folio
 
@@ -8,9 +8,9 @@ Edit the document as you read it. Turn Mermaid code into diagrams, navigate by h
 
 **Windows x64 MSI installer.** No account, server, or subscription is required for local editing.
 
-[Download for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.16/Folio-Setup-0.2.16-win-x64-online.msi) · [Release notes](https://github.com/bryan-white-1/folio/releases/tag/v0.2.16) · [Features](#features) · [Build from source](#build-from-source) · [Apache-2.0](LICENSE)
+[Download for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.17/Folio-Setup-0.2.17-win-x64-online.msi) · [Release notes](https://github.com/bryan-white-1/folio/releases/tag/v0.2.17) · [Features](#features) · [Build from source](#build-from-source) · [Apache-2.0](LICENSE)
 
-**Current release: 0.2.16** — Preview HTML live, edit images and find or replace text in source view. See the [English release notes](RELEASE_NOTES.md).
+**Current release: 0.2.17** — Use the compact two-row workspace, enter focus mode and adjust interface and document text separately. See the [English release notes](RELEASE_NOTES.md).
 
 ![Folio's English interface with a Markdown heading outline, Mermaid workflow, and editable table](docs/images/folio-overview.png)
 
@@ -72,7 +72,7 @@ Use **Settings → Body and table line spacing** to adjust reading density. Outl
 - **Find in the rendered document:** highlight matches in headings, tables, lists, and ordinary code blocks; jump forward or backward.
 - **Shared undo/redo:** undo source, rendered, and heading-outline edits through one editing history.
 - **Save and recovery support:** detect external changes, confirm save conflicts, and offer recovery from a snapshot recorded every three seconds while the document is modified.
-- **English and Korean:** choose the interface language, with matching welcome content and bundled examples. Light and dark themes are available.
+- **English and Korean:** choose the interface language, with matching welcome content and bundled examples. Choose from seven themes, including White. Interface text defaults to 13 px and rendered Markdown to 14 px. Saved font sizes are preserved.
 - **Windows integration:** optional Markdown file associations, an Explorer “Edit with Folio” command, and file opening in the existing app window.
 
 <details>
@@ -94,11 +94,11 @@ Screenshots show the 0.2.2 native app's English interface with sample documents.
 
 Folio uses a **C++/Win32 host and the shared Microsoft WebView2 Runtime**, with Milkdown, CodeMirror, and Mermaid inside the editor. The native package does not bundle .NET or Windows App SDK runtimes.
 
-The `Folio-Setup-0.2.16-win-x64-online.msi` download includes the editor, examples, documentation, and WebView2 bootstrapper. Exact bytes and SHA-256 checksums are supplied with the [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.16). A shared WebView2 installation is separate: if it is missing, the online installer downloads it during setup. Local document editing then works offline.
+The `Folio-Setup-0.2.17-win-x64-online.msi` download includes the editor, examples, documentation, and WebView2 bootstrapper. Exact bytes and SHA-256 checksums are supplied with the [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.17). A shared WebView2 installation is separate: if it is missing, the online installer downloads it during setup. Local document editing then works offline.
 
 ## Install
 
-1. Download [Folio 0.2.16 for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.16/Folio-Setup-0.2.16-win-x64-online.msi).
+1. Download [Folio 0.2.17 for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.17/Folio-Setup-0.2.17-win-x64-online.msi).
 2. Run the installer and launch **Folio** from the Start menu. Folio installs per user without requiring administrator rights for the app.
 3. Open a Markdown file, or explore **More → Example documents**.
 

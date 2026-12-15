@@ -950,7 +950,10 @@ document.addEventListener('keydown', e => {
     }
     if (c && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault(); e.stopImmediatePropagation();
-      if (e.shiftKey && !goToNextCell(-1)(state)) $('heading-picker').focus();
+      if (e.shiftKey && !goToNextCell(-1)(state)) {
+        $('heading-picker').dispatchEvent(new Event('folio:show-toolbar'));
+        $('heading-picker').focus();
+      }
       else void applyTable(e.shiftKey ? goToNextCell(-1) : nextTableCell);
       return;
     }

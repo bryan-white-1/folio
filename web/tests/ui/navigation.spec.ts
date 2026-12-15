@@ -130,7 +130,8 @@ test('file types and selected icons stay consistent across tree, tabs, open list
   }
   await expect(first.locator('.icon-markdown')).toHaveCSS('color','rgb(187, 202, 199)');
   await page.keyboard.press('Escape');
-  await page.locator('.host-bar nav > [data-host-command=recent]').click();
+  await page.locator('#host-open-options').click();
+  await page.locator('#host-open-menu [data-host-command=recent]').click();
   expect(await icons('.host-recent-list')).toEqual(expected);
   await page.keyboard.press('Escape');
   await page.locator('#host-new').click();
@@ -155,7 +156,7 @@ test('open file menu keeps every file accessible in at most twenty rows', async 
   await expect(items.last()).toHaveAttribute('aria-checked','true');
   await expect(items.first()).toHaveText('index.ts — folder-0');
   await expect(items.first()).toHaveAttribute('title','C:/folder-0/index.ts');
-  await expect(items.first()).toHaveCSS('font-size','12px');
+  await expect(items.first()).toHaveCSS('font-size','13px');
   expect(await menu.evaluate(el => el.clientHeight)).toBe(20 * 28);
   await page.setViewportSize({width:900,height:440});
   await expect.poll(() => menu.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
@@ -237,6 +238,55 @@ test('clicking above the first table creates a boundary cursor without editing',
   await expect(page.locator('th')).toHaveText('머리');
 });
 
+test('typography scales independently, previews, cancels and resets without editing', async ({page}) => {
+  await load(page, '# 제목\n\n본문 `코드`\n\n## 소제목\n\n### 항목\n\n#### 넷\n\n##### 다섯\n\n###### 여섯\n\n| 표 |\n| --- |\n| 내용 |\n');
+  const before = await snapshot(page);
+  const cssSize = (selector: string, size: number) =>
+    expect(page.locator(selector).first()).toHaveCSS('font-size', size + 'px');
+  for (const [selector, size] of Object.entries({
+    '.host-tree-row':13, '.sidebar-chooser button':14, '#heading-picker':13,
+    '#host-filter':13, '#app footer':12, '.ProseMirror p':14, '.ProseMirror table':13,
+    '.ProseMirror p code':12, '.ProseMirror h1':26, '.ProseMirror h2':20, '.ProseMirror h3':17,
+    '.ProseMirror h4':14, '.ProseMirror h5':14, '.ProseMirror h6':14,
+  })) await cssSize(selector, size);
+  await expect(page.locator('.ProseMirror')).toHaveCSS('font-family', /Segoe UI Variable.*Malgun Gothic/);
+  const settings = page.locator('.host-bar nav [data-host-command=configuration]');
+  await settings.click();
+  await expect(page.locator('#host-body-size')).toHaveValue('14');
+  await page.locator('#host-ui-size').selectOption('16');
+  await cssSize('.host-tree-row',16);
+  await cssSize('.ProseMirror p',14);
+  await page.locator('#host-body-size').selectOption('21');
+  await cssSize('.ProseMirror p',21);
+  await cssSize('.ProseMirror table',19.5);
+  await cssSize('.ProseMirror p code',18);
+  await cssSize('.ProseMirror h1',39);
+  await cssSize('.host-tree-row',16);
+  await page.locator('#host-zoom').selectOption('120');
+  await expect(page.locator('#host-zoom-reset')).toHaveText('120%');
+  await page.keyboard.press('Escape');
+  await cssSize('.host-tree-row',13);
+  await cssSize('.ProseMirror p',14);
+  await expect(page.locator('#host-zoom-reset')).toHaveText('100%');
+  await settings.click();
+  await page.locator('#host-body-size').selectOption('17');
+  await page.locator('#host-ui-size').selectOption('14');
+  await page.locator('.host-dialog .primary').click();
+  await settings.click();
+  await expect(page.locator('#host-body-size')).toHaveValue('17');
+  await expect(page.locator('#host-ui-size')).toHaveValue('14');
+  await page.getByRole('button',{name:'기본값'}).click();
+  await expect(page.locator('#host-body-size')).toHaveValue('14');
+  await cssSize('.ProseMirror p',14);
+  await page.keyboard.press('Escape');
+  await cssSize('.ProseMirror p',17);
+  await page.locator('#editor-scroll').dispatchEvent('wheel',{ctrlKey:true,deltaY:-100});
+  await expect(page.locator('#host-zoom-reset')).toHaveText('110%');
+  await page.keyboard.press('Control+0');
+  await expect(page.locator('#host-zoom-reset')).toHaveText('100%');
+  expect(await snapshot(page)).toEqual(before);
+});
+
 test('font settings preview, cancel, save, reset and validate without editing the document', async ({ page }) => {
   await load(page, '# 한글 제목\n\n본문 글꼴\n\n| 표 |\n| --- |\n| 내용 |\n');
   const before = await snapshot(page);
@@ -277,6 +327,11 @@ test('light workspace keeps selection distinct from hover after focus moves', as
     host.emit({ type: 'folderEntries', root, path: root, requestId: request.requestId, entries: tabs });
   });
   const rows = page.locator('.file-tree-row');
+  await expect(rows.first()).toHaveCSS('height','32px');
+  await expect(rows.first()).toHaveCSS('font-size','13px');
+  await expect(page.locator('.folder-filter')).toHaveCSS('font-size','13px');
+  await expect(page.locator('.document-tab.active')).toHaveCSS('width','180px');
+  await expect(page.locator('.document-tab.active .tab-select')).toHaveCSS('font-size','13px');
   const treeIcon = rows.first().locator('.icon-markdown');
   const activeIcon = page.locator('.document-tab.active .icon-markdown');
   await expect(activeIcon.locator('path')).toHaveAttribute('d', (await treeIcon.locator('path').getAttribute('d'))!);
@@ -286,11 +341,11 @@ test('light workspace keeps selection distinct from hover after focus moves', as
   await rows.first().click();
   await rows.last().hover();
   await page.locator('.ProseMirror').focus();
-  await expect(page.locator('.host-sidebar')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.locator('.host-sidebar')).toHaveCSS('background-color', 'rgb(246, 248, 247)');
   await expect(rows.first()).toHaveCSS('background-color', 'rgb(242, 242, 242)');
   await expect(rows.last()).toHaveCSS('background-color', 'rgb(247, 247, 247)');
   await expect(page.locator('.document-tab.active')).toHaveCSS('background-color', 'rgb(242, 242, 242)');
-  await expect(page.locator('.mode-switch button[aria-selected=true]').last()).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+  await expect(page.locator('.mode-switch button[aria-selected=true]').last()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await page.evaluate(() => (window as any).folio.receive({ type: 'theme', value: 'dark' }));
   await expect(rows.first()).toHaveCSS('background-color', 'rgb(51, 86, 74)');
 });

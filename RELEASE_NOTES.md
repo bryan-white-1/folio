@@ -1,4 +1,15 @@
-Updated: 2026-12-14 12:58 KST (UTC+09:00)
+Updated: 2026-12-16 00:16 KST (UTC+09:00)
+
+# Folio 0.2.17 — Compact workspace, focus mode and typography
+
+- Open the **Folio** menu for file actions. Document tabs and formatting tools now share a compact two-row layout.
+- Choose **Enter focus mode** from the More menu for a distraction-free view. Use **Aa** to show formatting tools and **Esc** to dismiss them.
+- Adjust interface and document text separately in Settings. Rendered Markdown now defaults to **14 px** alongside a **13 px** interface. Saved sizes are preserved. If you previously saved 15 px, select 14 px in Settings to use the new default.
+- Try the **White** theme or zoom the workspace from 80% to 150% with **Ctrl + mouse wheel**. Press **Ctrl+0** to restore 100%.
+
+Windows x64 downloads include the online MSI, portable ZIP, SHA-256 checksums and MSI manifest. Close Folio before upgrading. The MSI downloads WebView2 if needed. Packages are unsigned.
+
+[Changes since 0.2.16](https://github.com/bryan-white-1/folio/compare/v0.2.16...v0.2.17)
 
 # Folio 0.2.16 — HTML preview, image editing and source search
 

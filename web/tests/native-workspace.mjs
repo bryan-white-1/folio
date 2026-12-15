@@ -93,9 +93,13 @@ try {
   const tabBar = await page.locator('.document-tabs').boundingBox();
   const sidebarBar = await page.locator('.sidebar-chooser').boundingBox();
   assert(Math.abs(tabBar.height - 30) < 0.1);
-  assert(Math.abs(sidebarBar.height - tabBar.height) < 0.1 && Math.abs(sidebarBar.y - tabBar.y) < 0.1);
+  const header = await page.locator('.host-bar').boundingBox();
+  assert.equal(header.height, 48);
+  assert(Math.abs(tabBar.y + tabBar.height / 2 - header.height / 2) <= 1);
+  assert.equal(sidebarBar.height, 40);
+  assert.equal(sidebarBar.y, header.height);
   const widths = await rows.evaluateAll(items => items.map(item => item.getBoundingClientRect().width));
-  assert(widths.every(width => Math.abs(width - 164) < 0.1), `Tab widths: ${widths}`);
+  assert(widths.every(width => Math.abs(width - 180) < 0.1), `Tab widths: ${widths}`);
   const filename = name => rows.locator('.tab-name').filter({hasText:name});
   assert(await filename(tabNames[0]).evaluate(el => el.scrollWidth <= el.clientWidth));
   const long = filename(tabNames[1]);

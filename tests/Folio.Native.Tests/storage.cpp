@@ -78,6 +78,18 @@ int main() {
     require(p["Language"].str() == defaultLanguage(),
             "Legacy settings inherit installation or OS language");
     require(p["FontFamily"].str() == "Malgun Gothic", "Missing font uses default");
+    require(defaults()["BodyFontSize"].num() == 14, "New profiles use 14px body text");
+    require(p["UiFontSize"].num() == 13 && p["BodyFontSize"].num() == 14 &&
+            p["WorkspaceZoom"].num() == 100, "Existing profiles inherit typography defaults");
+    p["BodyFontSize"] = 15;
+    normalizePreferences(p);
+    require(p["BodyFontSize"].num() == 15, "Preserve an explicitly saved 15px setting");
+    p["UiFontSize"] = 99;
+    p["BodyFontSize"] = 1;
+    p["WorkspaceZoom"] = 999;
+    normalizePreferences(p);
+    require(p["UiFontSize"].num() == 16 && p["BodyFontSize"].num() == 13 &&
+            p["WorkspaceZoom"].num() == 150, "Clamp type and zoom to supported sizes");
     p["FontFamily"] = "bad\"font";
     normalizePreferences(p);
     require(p["FontFamily"].str() == "Malgun Gothic", "Invalid font uses default");
@@ -98,6 +110,8 @@ int main() {
     remember(p, file);
     savePreferences(p);
     auto restored = loadPreferences();
+    require(restored["UiFontSize"].num() == 16 && restored["BodyFontSize"].num() == 13 &&
+            restored["WorkspaceZoom"].num() == 150, "Restore saved typography");
     require(restored["RecentFiles"].array().size() == 1,
             "Recent deduplication and settings persistence");
     require(restored["Language"].str() == "en",

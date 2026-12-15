@@ -244,12 +244,16 @@ inline void logError(const std::string &message) {
     } catch (...) {
     }
 }
+inline constexpr int defaultBodyFontSize = 14;
 inline Json defaults() {
     return Json::object({{"Theme", "light"}, {"EmbedImages", true},
                          {"Language", defaultLanguage()},
                          {"Width", 1280},
                          {"Height", 860},
                          {"SidebarWidth", 260},
+                         {"UiFontSize", 13},
+                         {"BodyFontSize", defaultBodyFontSize},
+                         {"WorkspaceZoom", 100},
                          {"RecentFiles", Json::Array{}},
                          {"BodyLineHeight", 1.95},
                          {"OutlineLineHeight", 2},
@@ -259,12 +263,15 @@ inline Json defaults() {
 inline void normalizePreferences(Json &p) {
     p["EmbedImages"] = p["EmbedImages"].boolean(true);
     const auto theme = p["Theme"].str();
-    if (theme != "light" && theme != "dark" && theme != "explorer" && theme != "sky" &&
+    if (theme != "light" && theme != "white" && theme != "dark" && theme != "explorer" && theme != "sky" &&
         theme != "paper" && theme != "lavender") p["Theme"] = "light";
     if (p["Language"].str() != "en" && p["Language"].str() != "ko") p["Language"] = defaultLanguage();
     p["Width"] = std::clamp(p["Width"].num(1280), 900., 2400.);
     p["Height"] = std::clamp(p["Height"].num(860), 620., 1600.);
     p["SidebarWidth"] = std::clamp(p["SidebarWidth"].num(260), 200., 420.);
+    p["UiFontSize"] = int(std::clamp(p["UiFontSize"].num(13), 12., 16.));
+    p["BodyFontSize"] = int(std::clamp(p["BodyFontSize"].num(defaultBodyFontSize), 13., 22.));
+    p["WorkspaceZoom"] = int(std::clamp(p["WorkspaceZoom"].num(100), 80., 150.) / 10 + .5) * 10;
     p["BodyLineHeight"] = std::clamp(p["BodyLineHeight"].num(1.95), 1., 3.);
     p["OutlineLineHeight"] = std::clamp(p["OutlineLineHeight"].num(2), 1., 3.);
     p["DocumentAlignment"] = p["DocumentAlignment"].str() == "left" ? "left" : "center";

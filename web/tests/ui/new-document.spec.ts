@@ -59,6 +59,6 @@ for (const language of ['ko', 'en']) {
     await trigger.click();
     await page.keyboard.press('Tab');
     await expect(menu).toBeHidden();
-    await expect(page.locator('[data-host-command="open"]')).toBeFocused();
+    await expect(page.locator('#host-open')).toBeFocused();
   });
 }

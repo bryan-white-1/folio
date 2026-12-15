@@ -37,7 +37,7 @@ for (const lang of ['ko', 'en']) {
       await trigger.press('ArrowDown');
       const menu = page.locator('#host-menu');
       const items = menu.locator('button:visible:enabled');
-      expect(await items.count()).toBe(kind === 'markdown' ? 12 : kind === 'text' ? 8 : 7);
+      expect(await items.count()).toBe(kind === 'markdown' ? 13 : kind === 'text' ? 9 : 8);
       if (lang === 'en') expect(await menu.innerText()).not.toMatch(/[가-힣]/);
       for (const item of await items.all()) {
         await expect(item).toBeFocused();
@@ -56,8 +56,8 @@ for (const lang of ['ko', 'en']) {
     }
     const controls = page.locator('#image-preview .preview-controls');
     await expect(controls).toBeVisible();
-    expect((await controls.boundingBox())!.y).toBeGreaterThanOrEqual(86);
-    await page.locator('#host-path').click();
+    expect((await controls.boundingBox())!.y).toBe(48);
+    await page.locator('.document-tab.active .tab-select').click();
     await expect(page.locator('.host-dialog textarea')).toHaveValue('C:/docs/art.png');
   });
 }
@@ -80,7 +80,7 @@ test('compact open menu, recent result, reload state and Markdown export route',
   await more.click();
   await expect(page.locator('[data-host-command=sidebar]')).toContainText('사이드바 표시');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#host-open-options')).toBeHidden();
+  await expect(page.locator('#host-open-options')).toBeVisible();
   await page.setViewportSize({width:850,height:620});
   await page.locator('#host-open-options').press('ArrowUp');
   await page.keyboard.press('Enter');
@@ -92,11 +92,55 @@ test('compact open menu, recent result, reload state and Markdown export route',
   expect(await page.evaluate(() => (window as any).chrome.webview.packets.at(-1))).toMatchObject({name:'openPath',path:'C:/docs/notes.txt'});
 });
 
+test('two-row editor and focus layout share controls, document and sidebar state', async ({page}) => {
+  await start(page, 'en');
+  await load(page);
+  const toggle = async (label: string) => {
+    await page.locator('#host-more').click();
+    await page.getByRole('menuitem',{name: label}).click();
+  };
+  const top = async () => (await page.locator('#editor-scroll').boundingBox())!.y;
+  await expect(page.locator('.host-bar .tab-select')).toHaveCount(1);
+  await expect(page.locator('.host-bar #find')).toBeVisible();
+  await expect(page.locator('#host-path')).toBeHidden();
+  await expect(page.locator('.host-bar')).toHaveCSS('height','48px');
+  await expect(page.locator('.sidebar-chooser')).toHaveCSS('height','40px');
+  expect(await top()).toBe(88);
+  await page.locator('.ProseMirror strong').first().click();
+  const before = await page.evaluate(() => window.folio.snapshot());
+  await toggle('Enter focus mode');
+  await expect(page.locator('.host-sidebar')).toBeHidden();
+  await expect(page.locator('.host-bar .mode-switch')).toBeVisible();
+  expect(await top()).toBe(48);
+  await page.locator('#host-format').click();
+  await expect(page.locator('#heading-picker')).toBeVisible();
+  expect(await top()).toBe(48);
+  await page.locator('#heading-picker').click();
+  await expect(page.locator('#format-popover')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#host-toolbar')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#host-toolbar')).toBeHidden();
+  await page.locator('#source-mode').click();
+  await expect(page.locator('.cm-content')).toBeVisible();
+  await page.locator('#rendered-mode').click();
+  await toggle('Exit focus mode');
+  await expect(page.locator('.host-sidebar')).toBeVisible();
+  await expect(page.locator('#host-toolbar .mode-switch')).toBeVisible();
+  expect(await top()).toBe(88);
+  await page.locator('#host-sidebar-toggle').click();
+  await toggle('Enter focus mode');
+  await toggle('Exit focus mode');
+  await expect(page.locator('.host-sidebar')).toBeHidden();
+  expect(await page.evaluate(() => window.folio.snapshot())).toEqual(before);
+});
+
 test('narrow toolbar keeps history visible and edits the selected table', async ({page}) => {
   await start(page);
   await page.setViewportSize({width:850,height:620});
   for (const width of [260,420]) {
     await load(page,'markdown',width);
+    await expect(page.locator('.format-bar')).toHaveCSS('height','40px');
     await page.locator('.ProseMirror strong').first().click();
     await expect(page.getByRole('button', {name:'굵게'})).toHaveAttribute('aria-pressed','true');
     await page.locator('#insert-options').click();
@@ -104,6 +148,7 @@ test('narrow toolbar keeps history visible and edits the selected table', async 
     await expect(page.getByRole('dialog',{name:'표 크기 선택'})).toBeVisible();
     await page.keyboard.press('Escape');
     await page.locator('td').first().click();
+    await expect(page.locator('.format-bar')).toHaveCSS('height','40px');
     for (const button of ['#undo','#redo','#find','[data-command=table]']) {
       await expect(page.locator(button)).toBeInViewport({ratio:1});
     }

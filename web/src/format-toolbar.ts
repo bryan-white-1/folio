@@ -1,4 +1,5 @@
 import { t, tr, uiHtml } from './i18n';
+import { actionIcon } from './workspace-icons';
 import type { EditorState } from '@milkdown/kit/prose/state';
 import type { HeadingStatus } from './heading-commands';
 import { normalizeColor, type ColorStatus } from './text-color-markdown';
@@ -88,7 +89,8 @@ export class FormatToolbar<T> {
     if (this.insertButton.getAttribute('aria-haspopup') !== popup) {
       this.insertButton.setAttribute('aria-haspopup', popup);
       this.insertButton.setAttribute('aria-label', table ? t('표 편집') : t('표 삽입'));
-      this.insertButton.textContent = table ? t('표 편집') + ' ⌄' : '▦';
+      if (document.documentElement.dataset.nativeShell) this.insertButton.innerHTML = table ? `${actionIcon('table')}${actionIcon('down')}` : actionIcon('table');
+      else this.insertButton.textContent = table ? t('표 편집') + ' ⌄' : '▦';
     }
     this.schedulePosition();
   }
@@ -129,8 +131,8 @@ export class FormatToolbar<T> {
     this.panel.classList.toggle('insert-popover', kind === 'insert');
     this.panel.classList.toggle('color-popover', kind === 'color');
     if (kind === 'tools') {
-      for (const button of document.querySelectorAll<HTMLButtonElement>('.insert-tools button')) {
-        if (button === this.insertButton && status.table) continue;
+      for (const button of document.querySelectorAll<HTMLButtonElement>('.format-tools [data-command]')) {
+        if (button.getClientRects().length || (button === this.insertButton && status.table)) continue;
         const option = this.item(button.getAttribute('aria-label')!, () => {
           this.close(true);
           if (button === this.insertButton) void this.open('insert', this.options);
