@@ -21,7 +21,7 @@ async function launch() {
   // A killed WebView2 process may briefly keep its old debug endpoint alive.
   // Each launch gets a fresh port so recovery checks cannot attach to that process.
   const listener = net.createServer(); listener.listen(0, '127.0.0.1'); await once(listener, 'listening'); const port = listener.address().port; await new Promise(r => listener.close(r));
-  env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1`;
+  env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1 --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling`;
   child = spawn(path.join(payload, 'Folio.exe'), [], { env, windowsHide: true, stdio: 'ignore' });
   await waitFor(async () => (await fetch(`http://127.0.0.1:${port}/json/version`)).ok, 'WebView2 startup timeout', 45000);
   browser = await waitFor(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 2000 }), 'WebView2 debug connection timeout');
@@ -143,7 +143,7 @@ try {
   for (const [file, bytes, width] of images) {
     await writeFile(file, bytes);
     if (file === svgFile) {
-      await packet({type:'command', name:'openFolderPath', path:project});
+      await packet({type:'command', name:'registerFolder', path:project});
       await page.locator('.folder-actions button[data-folder=refresh]').click();
       await page.locator('.folder-tree').getByText(path.basename(file), {exact:true}).dblclick();
     } else await open(file);
@@ -233,13 +233,15 @@ try {
   await packet({type:'command',name:'save'}); await waitFor(async()=>!(await state()).dirty,'Text save');
   assert.equal(await readFile(py,'utf8'),'\ufeffdef greet():\r\n    return "hello"\n# end!');
   tests.push('Mixed Markdown/Text tabs, automatic language, case-insensitive deduplication, isolated undo, byte-preserving Text save');
-  await packet({type:'command',name:'openFolderPath',path:project});
-  await page.locator('.folder-tree [data-path]').first().waitFor();
+  await page.locator('[data-pane=files]').click();
+  await page.locator('.folder-tree .file-tree-row').first().waitFor();
   assert.equal(await page.locator('.folder-tree').getByText('node_modules',{exact:true}).count(),0);
-  await page.locator('.folder-excluded input').check(); await page.locator('.folder-tree').getByText('node_modules',{exact:true}).waitFor();
   await page.locator('.folder-tree').getByText('src',{exact:true}).dblclick(); await page.locator('.folder-tree').getByText('main.py',{exact:true}).waitFor();
   await page.locator('.folder-tree').getByText('data.json',{exact:true}).dblclick(); await waitFor(async()=>(await state()).documentId===jsonId,'Tree opens existing tab');
-  tests.push('Lazy folder expansion, exclusion toggle, file opening from tree');
+  await page.locator('.root-more').click();
+  await page.locator('.root-options').getByText('등록 해제', {exact:true}).click();
+  await page.locator('.root-row').waitFor({state:'detached'});
+  tests.push('Lazy folder expansion, default exclusions, file opening from tree');
   await activate(mdId); assert((await state()).text.includes('unsaved markdown'));
   await packet({type:'command',name:'closeTab',path:mdId}); await page.getByRole('button',{name:'취소',exact:true}).click(); assert.equal((await host()).tabs.length,3); assert((await state()).dirty);
   await packet({type:'command',name:'saveAll'}); await waitFor(async()=>(await host()).tabs.every(t=>!t.dirty),'Save all'); assert((await readFile(md,'utf8')).includes('unsaved markdown'));
@@ -291,6 +293,71 @@ try {
   await packet({type:'command',name:'saveAll'}); await waitFor(async()=>(await page.locator('.tab-select').allTextContents()).every(t=>!t.includes('●')),'Recovered save all');
   await packet({type:'command',name:'closeTab'}); await waitFor(async()=>await page.locator('.document-tab').count()===1,'Close clean tab');
   await cleanClose();
+  await launch();
+  const secondary = path.join(profile, 'project-old');
+  await mkdir(secondary);
+  await writeFile(path.join(secondary, 'second.md'), '# Second');
+  const tree = page.locator('.folder-tree');
+  const registered = tree.locator('.root-row:has(.root-star)');
+  await packet({type:'command', name:'openPath', path:md});
+  await waitFor(async () => (await state()).text.includes('Project notes'), 'Open individual file');
+  await page.locator('[data-pane=files]').click();
+  assert.equal(await tree.locator('.root-row').count(), 0);
+  assert.equal(await page.locator('[data-folder=openFolder],[data-host-command=openFolder]').count(), 0);
+  const reveal = page.locator('[data-folder=reveal]');
+  assert(await reveal.isDisabled());
+  const addFolder = async (folder, count) => {
+    await packet({type:'command', name:'registerFolder', path:folder});
+    await waitFor(async () => await registered.count() === count, 'Register ' + folder);
+  };
+  await addFolder(secondary, 1);
+  assert(await reveal.isDisabled());
+  await addFolder(project, 2);
+  assert(await reveal.isEnabled());
+  const projectRow = registered.filter({hasText:/^project$/});
+  const names = () => registered.locator('.folder-name').allTextContents();
+  assert.deepEqual(await names(), ['project-old', 'project']);
+  assert.equal(await page.locator('.folder-pane input, .roots-heading, [data-section]').count(), 0);
+  await tree.getByText('README.md', {exact:true}).waitFor();
+  assert.equal(await tree.getByText('node_modules', {exact:true}).count(), 0);
+  await projectRow.locator('.root-star').click();
+  await tree.locator('.favorite-row').waitFor();
+  assert.deepEqual(await names(), ['project', 'project-old']);
+  await tree.getByText('second.md', {exact:true}).waitFor();
+  await tree.getByText('README.md', {exact:true}).waitFor();
+  await packet({type:'command', name:'registerFolder', path:path.join(project, 'src')});
+  await tree.getByText('main.py', {exact:true}).waitFor();
+  assert.equal(await tree.locator('.root-add,.file-tree-row button').count(), 0);
+  await tree.locator('.favorite-row .root-star').click();
+  await tree.locator('.favorite-row').waitFor({state:'detached'});
+  assert.deepEqual(await names(), ['project-old', 'project']);
+  assert.equal(await tree.getByText('main.py', {exact:true}).count(), 1);
+  await projectRow.locator('.root-star').click();
+  await tree.locator('.favorite-row [aria-expanded=true].root-name').waitFor();
+  assert.equal(await registered.count(), 2);
+  assert.equal(await tree.getByText('main.py', {exact:true}).count(), 1);
+  await projectRow.locator('.root-name').click();
+  assert.equal(await tree.getByText('main.py', {exact:true}).count(), 0);
+  assert.equal(await tree.getByText('second.md', {exact:true}).count(), 1);
+  await cleanClose();
+  await launch();
+  await page.locator('[data-pane=files]').click();
+  const restored = page.locator('.folder-tree');
+  await restored.locator('.favorite-row').waitFor();
+  assert.deepEqual(await restored.locator('.root-row .folder-name').allTextContents(), ['project', 'project-old']);
+  assert.equal(await restored.locator('.file-tree-row').count(), 0);
+  await restored.locator('.favorite-row .root-name').click();
+  await restored.getByText('README.md', {exact:true}).dblclick();
+  await waitFor(async () => (await state()).text.includes('Project notes'), 'Open from restored tree');
+  await restored.locator('.favorite-row .root-more').click();
+  await restored.getByText('등록 해제', {exact:true}).click();
+  await restored.locator('.favorite-row').waitFor({state:'detached'});
+  assert.equal(await restored.locator('.root-row').count(), 1);
+  assert(await page.locator('[data-folder=reveal]').isDisabled());
+  assert.ok((await state()).text.includes('Project notes'));
+  await access(md);
+  await cleanClose();
+  tests.push('Explicit registration only, reveal scope, favorites first, unstar order, restart and non-destructive removal');
   console.log(JSON.stringify({passed:true,tests,profile,payload},null,2));
 } catch(error) { console.error(error); if(page) { console.error(await page.evaluate(()=>({state:window.folio?.snapshot(),host:window.testHostState,body:document.body.innerText})).catch(()=>null)); await page.screenshot({path:path.join(profile,'failure.png')}).catch(()=>{}); } process.exitCode=1; }
 finally { await browser?.close().catch(()=>{}); if(child && child.exitCode===null) child.kill(); }

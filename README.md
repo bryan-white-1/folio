@@ -1,4 +1,4 @@
-Updated: 2026-12-16 00:16 KST (UTC+09:00)
+Updated: 2026-12-21 12:51 KST (UTC+09:00)
 
 # Folio
 
@@ -8,9 +8,9 @@ Edit the document as you read it. Turn Mermaid code into diagrams, navigate by h
 
 **Windows x64 MSI installer.** No account, server, or subscription is required for local editing.
 
-[Download for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.17/Folio-Setup-0.2.17-win-x64-online.msi) · [Release notes](https://github.com/bryan-white-1/folio/releases/tag/v0.2.17) · [Features](#features) · [Build from source](#build-from-source) · [Apache-2.0](LICENSE)
+[Download for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.18/Folio-Setup-0.2.18-win-x64-online.msi) · [Release notes](https://github.com/bryan-white-1/folio/releases/tag/v0.2.18) · [Features](#features) · [Build from source](#build-from-source) · [Apache-2.0](LICENSE)
 
-**Current release: 0.2.17** — Use the compact two-row workspace, enter focus mode and adjust interface and document text separately. See the [English release notes](RELEASE_NOTES.md).
+**Current release: 0.2.18** — Browse multiple folders in one file tree and star your favorites to keep them at the top. See the [English release notes](RELEASE_NOTES.md).
 
 ![Folio's English interface with a Markdown heading outline, Mermaid workflow, and editable table](docs/images/folio-overview.png)
 
@@ -24,9 +24,11 @@ Folio brings these everyday needs into a small, focused Windows app. Its purpose
 
 Folio includes a project file tree and document tabs, plus a Text editor for Python, JSON, YAML, HTML, JavaScript (including TS and TSX), Java, C, C++, and plain text. These features are included in the MSI and portable ZIP.
 
-Open a folder to browse its children. Markdown files use the existing rendered/source editor; other supported UTF-8 text files use Text mode. Tabs retain independent undo, selection, and scroll positions. Close a tab with `Ctrl+W`, switch with `Ctrl+Tab`, and use **More → New text document / Save all / Reload from disk**. Text mode supports language selection, indentation settings, word wrap, and `Ctrl+G` to go to a line. Files remain local; syntax highlighting does not execute code.
+Use **Add folder** in the Files pane or Folio menu to keep multiple folders across restarts. Star a root to move it to the top of the list. Unstar it to restore its original position among unstarred roots. Added folders cannot overlap. Opening a file leaves the folder list unchanged. **Reveal active file** is available for files inside an added folder. Removing a folder from the list leaves files and open tabs intact.
 
-Text saves preserve BOM, untouched line endings (including mixed endings), whitespace, and the absence of a final newline. Recovery and external-change checks cover all open documents. Folder browsing loads children on expansion; dependency/build directories can be shown using the exclusion toggle. Linked directories are not expanded. Legacy retains its single-document Markdown workflow.
+Markdown files use the existing rendered/source editor; other supported UTF-8 text files use Text mode. Tabs retain independent undo, selection, and scroll positions. Close a tab with `Ctrl+W`, switch with `Ctrl+Tab`, and use **More → New text document / Save all / Reload from disk**. Text mode supports language selection, indentation settings, word wrap, and `Ctrl+G` to go to a line. Files remain local; syntax highlighting does not execute code.
+
+Text saves preserve BOM, untouched line endings (including mixed endings), whitespace, and the absence of a final newline. Recovery and external-change checks cover all open documents. Folder browsing loads children on expansion and skips common dependency and build directories. Linked directories are not expanded. Legacy retains its single-document Markdown workflow.
 
 ## HTML preview
 
@@ -94,11 +96,11 @@ Screenshots show the 0.2.2 native app's English interface with sample documents.
 
 Folio uses a **C++/Win32 host and the shared Microsoft WebView2 Runtime**, with Milkdown, CodeMirror, and Mermaid inside the editor. The native package does not bundle .NET or Windows App SDK runtimes.
 
-The `Folio-Setup-0.2.17-win-x64-online.msi` download includes the editor, examples, documentation, and WebView2 bootstrapper. Exact bytes and SHA-256 checksums are supplied with the [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.17). A shared WebView2 installation is separate: if it is missing, the online installer downloads it during setup. Local document editing then works offline.
+The `Folio-Setup-0.2.18-win-x64-online.msi` download includes the editor, examples, documentation, and WebView2 bootstrapper. Exact bytes and SHA-256 checksums are supplied with the [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.18). A shared WebView2 installation is separate: if it is missing, the online installer downloads it during setup. Local document editing then works offline.
 
 ## Install
 
-1. Download [Folio 0.2.17 for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.17/Folio-Setup-0.2.17-win-x64-online.msi).
+1. Download [Folio 0.2.18 for Windows x64](https://github.com/bryan-white-1/folio/releases/download/v0.2.18/Folio-Setup-0.2.18-win-x64-online.msi).
 2. Run the installer and launch **Folio** from the Start menu. Folio installs per user without requiring administrator rights for the app.
 3. Open a Markdown file, or explore **More → Example documents**.
 

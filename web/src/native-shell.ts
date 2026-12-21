@@ -28,7 +28,7 @@ export function installNativeShell(bridge: Bridge | undefined, exportPlain: () =
           ${item('new', 'plus', '새 문서', 'Ctrl+N')}
           ${item('newText', 'newText', '새 텍스트 문서')}
           ${item('open', 'folders', '열기', 'Ctrl+O')}
-          ${item('openFolder', folderIcon(true), '폴더 열기')}
+          ${item('registerFolder', 'plus', '폴더 등록')}
           ${item('path', 'path', '파일 전체 경로 보기 및 복사')}
           ${item('recent', 'recent', '최근 문서', 'Ctrl+Shift+O')}
         </div>

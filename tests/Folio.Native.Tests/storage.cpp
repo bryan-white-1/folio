@@ -1,4 +1,5 @@
 #include "../../src/Folio.Native/platform.h"
+#include "../../src/Folio.Native/folders.h"
 #include "../../src/Folio.Native/word-export.h"
 #include <iostream>
 void require(bool value, const char *message) {
@@ -21,6 +22,15 @@ int main() {
   try {
     fs::create_directories(root);
     SetEnvironmentVariableW(L"FOLIO_DATA_DIRECTORY", root.c_str());
+    FolderRegistry folders;
+    auto work = root / L"Work";
+    folders.roots.push_back({guid(), work, true});
+    require(folders.overlaps(root / L"work" / L"docs"), "Nested registration");
+    require(folders.overlaps(root), "Parent registration");
+    require(folders.overlaps(folderPath(root / L"WORK\\")), "Duplicate path");
+    require(!folders.overlaps(root / L"Work-old"), "Sibling prefix");
+    folders.save();
+    require(FolderRegistry::load().entries().dump() == folders.entries().dump(), "Offline folder and favorite restore");
     auto j = Json::parse("{\"한글\":\"\\ud83d\\ude00\\n\\\"\",\"n\":1.5e2,"
                          "\"a\":[true,null,false]}");
     require(j["n"].num() == 150, "JSON number");

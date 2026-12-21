@@ -4,6 +4,8 @@
 #include <dwmapi.h>
 #include <fstream>
 constexpr UINT DispatchMessageId = WM_APP + 2;
+constexpr UINT FolderResultId = WM_APP + 3;
+#include "folders.h"
 #include "workspace.h"
 #include "word-export.h"
 struct App : DocumentState {
@@ -16,7 +18,7 @@ struct App : DocumentState {
     bool ready = false, busy = false, closing = false, startupComplete = false;
     std::map<std::string, DocumentState> documents;
     std::vector<std::string> tabOrder;
-    fs::path workspaceRoot;
+    FolderRegistry folders = FolderRegistry::load();
     std::unique_ptr<WordExport> wordExport;
     std::function<void()> loaded;
     ULONGLONG loadDeadline = 0;
@@ -88,7 +90,7 @@ struct App : DocumentState {
                            {"name", name},
                            {"dirty", current["dirty"]},
                            {"headings", headings},
-                           {"preferences", prefs}, {"documentId", documentId}, {"kind", kind()}, {"tabs", tabs()}, {"root", utf8(workspaceRoot.wstring())}}));
+                           {"preferences", prefs}, {"documentId", documentId}, {"kind", kind()}, {"tabs", tabs()}}));
     }
     void configuration() {
         double currentZoom = 1;
@@ -131,7 +133,7 @@ struct App : DocumentState {
         // Retain the previous top-level fields for migration and diagnostics.
         Json j = entries.back();
         for (auto &e : entries) if (e["Snapshot"]["documentId"].str() == documentId) j = e;
-        j["Documents"] = entries; j["Version"] = 2; j["Root"] = utf8(workspaceRoot.wstring());
+        j["Documents"] = entries; j["Version"] = 2;
         atomicWrite(dataDirectory() / L"recovery.json", j.dump());
     }
     void begin() {
@@ -201,7 +203,6 @@ struct App : DocumentState {
         }
         remember(prefs, target);
         park(); static_cast<DocumentState &>(*this) = std::move(next);
-        if (workspaceRoot.empty()) workspaceRoot = path.parent_path();
         load(original, false, std::move(afterLoad)); recovery();
     }
     std::optional<fs::path> pick(bool save, bool image = false, const std::wstring &suggestedName = {}, bool word = false) {
@@ -560,9 +561,22 @@ struct App : DocumentState {
                             });
                     } else reloadFromDisk(revision);
                 });
-            } else if (name == "openFolder" || name == "openFolderPath") {
-                auto chosen = name == "openFolderPath" ? std::optional<fs::path>(full(wide(arg))) : pickFolder();
-                if (chosen && fs::is_directory(*chosen)) { workspaceRoot = *chosen; post(Json::object({{"type", "folderRoot"}, {"root", utf8(workspaceRoot.wstring())}})); status(); }
+            } else if (name == "registerFolder") {
+                // Isolated integration tests supply a path instead of driving the system picker.
+                if (!arg.empty() && GetEnvironmentVariableW(L"FOLIO_DATA_DIRECTORY", nullptr, 0))
+                    registerFolder(full(wide(arg)));
+                else if (auto chosen = pickFolder()) registerFolder(*chosen);
+                busy = false;
+            } else if (name == "toggleFavorite" || name == "unregisterFolder") {
+                auto next = folders;
+                auto it = next.find(arg);
+                if (it != next.roots.end()) {
+                    if (name == "toggleFavorite") it->favorite = !it->favorite;
+                    else next.roots.erase(it);
+                    next.save();
+                    folders = std::move(next);
+                    sendFolders();
+                }
                 busy = false;
             } else if (name == "copySelectedPath") {
                 toast(clipboard(wide(arg)) ? "전체 경로를 복사했습니다" : "클립보드를 사용할 수 없습니다"); busy = false;
@@ -633,6 +647,7 @@ struct App : DocumentState {
         auto type = m["type"].str();
         if (type == "ready") {
             ready = true;
+            sendFolders();
             begin();
             return;
         }
@@ -646,7 +661,7 @@ struct App : DocumentState {
             return;
         }
         if (type == "wordExport") { receiveWord(m); return; }
-        if (type == "listFolder") { listFolder(m); return; }
+        if (type == "listFolder") { listFolder(std::move(m)); return; }
         if (type == "loaded" && m["documentId"].str() == documentId) {
             loadDeadline = 0; auto next = std::move(loaded); loaded = {}; if (next) next(); else busy = false; return;
         }
@@ -1037,6 +1052,11 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
                 app->activations.push_back(*p);
             else
                 app->broker.completed();
+            return 0;
+        }
+        case FolderResultId: {
+            std::unique_ptr<Json> result(reinterpret_cast<Json *>(lp));
+            app->post(std::move(*result));
             return 0;
         }
         case DispatchMessageId: {

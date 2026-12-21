@@ -1,4 +1,14 @@
-Updated: 2026-12-16 00:16 KST (UTC+09:00)
+Updated: 2026-12-21 12:51 KST (UTC+09:00)
+
+# Folio 0.2.18 — Multiple folders and favorites
+
+- Use **Add folder** in the Files pane or the Folio menu to browse several folders at once. Folio remembers your folders across restarts.
+- Star a folder to move its tree to the top of the list. Remove the star to return it to its original order. Expanded subfolders stay open as you move the tree.
+- Open individual files without adding their parent folders. **Remove folder** takes a folder off the list and leaves your files and open tabs intact.
+
+Windows x64 downloads include the online MSI, portable ZIP, SHA-256 checksums and MSI manifest. Close Folio before upgrading. The MSI downloads WebView2 if needed. Packages are unsigned.
+
+[Changes since 0.2.17](https://github.com/bryan-white-1/folio/compare/v0.2.17...v0.2.18)
 
 # Folio 0.2.17 — Compact workspace, focus mode and typography
 

@@ -55,11 +55,126 @@ test('body anchors reveal Korean headings and disambiguate duplicates in rendere
   await expect(page.locator('.cm-activeLine')).toContainText('설치');
 });
 
+test('folder controls send only root IDs and stay usable at minimum sidebar width', async ({ page }) => {
+  await page.goto('/?native=1&lang=en');
+  await page.waitForFunction(() => !!(window as any).folio);
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    host.preferences.SidebarWidth = 200;
+    host.state();
+    host.emit({type:'folderRegistry', roots:[{ id:'saved', path:'C:/Work/Long Project Name', favorite:false }]});
+  });
+  const pane = page.locator('.folder-pane');
+  await expect(page.locator('[data-folder=openFolder], [data-host-command=openFolder], .root-add')).toHaveCount(0);
+  await expect(page.locator('#host-open-menu [data-host-command=registerFolder]')).toHaveCount(1);
+  await expect(pane.locator('[data-folder=reveal]')).toBeDisabled();
+  await expect(pane.locator('input, .roots-heading, [data-section]')).toHaveCount(0);
+  await expect(pane.locator('.folder-actions + .folder-tree > .root-row:first-child')).toBeVisible();
+  await pane.getByRole('button',{name:'Add folder',exact:true}).click();
+  await pane.getByRole('button',{name:'Add to favorites'}).click();
+  await pane.getByRole('button',{name:'More'}).click();
+  await pane.getByRole('button',{name:'Remove folder'}).click();
+  expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => (window as any).testHost.packets.filter((p:any) => p.type === 'command')
+    .map((p:any) => [p.name,p.path]))).toEqual([['registerFolder',''],['toggleFavorite','saved'],['unregisterFolder','saved']]);
+});
+
+test('opening an individual file never creates a root and reveal requires registration', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    host.emit({type:'hostState',documentId:'file',path:'C:/work/notes.md',preferences:host.preferences,tabs:[]});
+  });
+  await page.locator('[data-pane=files]').click();
+  await expect(page.locator('.folder-tree .root-row')).toHaveCount(0);
+  const reveal = page.locator('[data-folder=reveal]');
+  await expect(reveal).toBeDisabled();
+  await page.evaluate(() => (window as any).testHost.emit({type:'folderRegistry', roots:[{id:'work',path:'C:/work',favorite:false}]}));
+  await expect(reveal).toBeEnabled();
+  await reveal.click();
+  await expect(page.locator('.root-name')).toHaveAttribute('aria-expanded','true');
+  await page.evaluate(() => (window as any).testHost.emit({type:'folderRegistry',roots:[]}));
+  await expect(reveal).toBeDisabled();
+  await expect(page.locator('.folder-tree .root-row')).toHaveCount(0);
+});
+
+test('one flat tree pins starred roots first and preserves expansion and registration order', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    const roots = ['alpha','beta','gamma'].map(id => ({id, path:'C:/' + id, favorite:id === 'gamma'}));
+    // Each native message carries a fresh snapshot, independent of the next toggle.
+    const registry = () => host.emit({type:'folderRegistry', roots:structuredClone(roots)});
+    const send = (window as any).chrome.webview.postMessage;
+    (window as any).chrome.webview.postMessage = (packet:any) => {
+      send(packet);
+      if (packet.name === 'toggleFavorite') {
+        const root = roots.find(r => r.id === packet.path)!;
+        root.favorite = !root.favorite;
+        registry();
+      }
+    };
+    registry();
+  });
+  const tree = page.locator('.folder-tree');
+  const beta = tree.locator('.root-row[data-root-id=beta]');
+  await expect(tree.locator('.root-name')).toHaveText(['gamma','alpha','beta']);
+  await expect(tree.locator(':scope > :not(.root-row)')).toHaveCount(0);
+  await beta.locator('.root-name').click();
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    const req = host.packets.findLast((p:any) => p.type === 'listFolder');
+    host.emit({...req, type:'folderEntries', root:req.path, entries:[{path:'C:/beta/notes.md', name:'notes.md'}]});
+  });
+  await beta.locator('.root-star').click();
+  await expect(beta.locator('.root-star')).toHaveAttribute('aria-pressed','true');
+  await expect(beta.locator('.root-star')).toBeFocused();
+  await expect(tree.locator('.root-name')).toHaveText(['beta','gamma','alpha']);
+  await expect(tree.getByText('notes.md')).toHaveCount(1);
+  await beta.locator('.root-star').click();
+  await expect(beta.locator('.root-star')).toHaveAttribute('aria-pressed','false');
+  await expect(tree.locator('.root-name')).toHaveText(['gamma','alpha','beta']);
+  await expect(beta.locator('.root-name')).toHaveAttribute('aria-expanded','true');
+  await expect(tree.getByText('notes.md')).toHaveCount(1);
+  await tree.locator('.favorite-row .root-star').click();
+  await expect(tree.locator('.favorite-row, .roots-heading')).toHaveCount(0);
+  await expect(tree.locator('.root-name')).toHaveText(['alpha','beta','gamma']);
+  expect(await page.evaluate(() => (window as any).testHost.packets.filter((p:any) => p.type === 'listFolder').length)).toBe(1);
+});
+
+test('registered roots are lazy and ignore responses from removed roots or previous refreshes', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    const roots = [{ id:'a', path:'C:/a/docs', favorite:true }, { id:'b', path:'C:/b/docs', favorite:false }];
+    host.emit({type:'folderRegistry', roots});
+    host.removeFirst = () => host.emit({type:'folderRegistry', roots:roots.slice(1)});
+    host.reply = (index:number, name:string) => {
+      const req = host.packets.filter((p:any) => p.type === 'listFolder')[index];
+      host.emit({...req, type:'folderEntries', root:req.path, entries:[{path:req.path + '/' + name, name}]});
+    };
+  });
+  const tree = page.locator('.folder-tree');
+  await expect(tree.locator('.root-row small')).toHaveText(['a','b']);
+  expect(await page.evaluate(() => (window as any).testHost.packets.some((p:any) => p.type === 'listFolder'))).toBe(false);
+  await tree.locator('.favorite-row .root-name').click();
+  await tree.locator('.root-row .root-name').last().click();
+  await page.locator('[data-folder=refresh]').click();
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    host.removeFirst();
+    host.reply(3, 'current.md');
+    host.reply(2, 'removed.md');
+    host.reply(1, 'stale.md');
+  });
+  await expect(tree.locator('.file-tree-row')).toHaveText(['current.md']);
+  await expect(tree.locator('.favorite-row')).toHaveCount(0);
+  await expect(tree.locator('.root-row')).toHaveCount(1);
+});
+
 test('folder chevrons rotate on click and keyboard navigation while sibling labels stay aligned', async ({ page }) => {
   await page.evaluate(() => {
     const host = (window as any).testHost;
     const root = 'C:/project';
-    host.emit({type:'folderRoot', root});
+    host.emit({type:'folderRegistry', roots:[{id:'project', path:root, favorite:false}]});
+    host.emit({type:'folderRoot', rootId:'project', target:root});
     const request = host.packets.findLast((packet: any) => packet.type === 'listFolder');
     host.emit({...request, type:'folderEntries', root, entries:[
       {name:'src', path:root + '/src', directory:true, link:false},
@@ -100,9 +215,10 @@ test('file types and selected icons stay consistent across tree, tabs, open list
       name, id: String(i), path: root + '/' + name, kind: /[.](png|svg)$/i.test(name) ? 'image' : i ? 'text' : 'markdown',
     }));
     host.preferences.RecentFiles = tabs.map(t => t.path);
-    host.stateForTab = (i: number) => host.emit({ type:'hostState', ...tabs[i], documentId:tabs[i].id, root, tabs, preferences:host.preferences });
+    host.stateForTab = (i: number) => host.emit({ type:'hostState', ...tabs[i], documentId:tabs[i].id, tabs, preferences:host.preferences });
     host.stateForTab(0);
-    host.emit({ type:'folderRoot', root });
+    host.emit({type:'folderRegistry', roots:[{id:'project', path:root, favorite:false}]});
+    host.emit({type:'folderRoot', rootId:'project', target:root});
     const req = host.packets.findLast((p:any) => p.type === 'listFolder');
     host.emit({ ...req, type:'folderEntries', root, entries:[...tabs, {name:'shared',path:root+'/shared',directory:true,link:true}] });
   }, cases.map(([name]) => name));
@@ -120,7 +236,7 @@ test('file types and selected icons stay consistent across tree, tabs, open list
   expect(expected.map(([cls]) => cls)).toEqual(cases.map(([,type]) => 'icon-' + type));
   expect(expected.every(([,path,hidden]) => path && hidden === 'true')).toBe(true);
   expect(new Set(expected.map(([,path]) => path)).size).toBe(11);
-  expect((await icons('.folder-tree')).slice(0, cases.length)).toEqual(expected);
+  expect((await icons('.folder-tree .file-tree-row')).slice(0, cases.length)).toEqual(expected);
   await page.evaluate(() => (window as any).testHost.stateForTab(1));
   await page.evaluate(() => window.folio.receive({type:'theme',value:'dark'}));
   await page.locator('.tab-nav button').last().click();
@@ -321,15 +437,16 @@ test('light workspace keeps selection distinct from hover after focus moves', as
     const host = (window as any).testHost;
     const root = 'C:/notes';
     const tabs = ['one.md', 'two.md'].map(name => ({ id: name, name, path: root + '/' + name, kind: 'markdown' }));
-    host.emit({ type: 'hostState', ...tabs[0], documentId: tabs[0].id, tabs, root, preferences: host.preferences });
-    host.emit({ type: 'folderRoot', root });
+    host.emit({ type: 'hostState', ...tabs[0], documentId: tabs[0].id, tabs, preferences: host.preferences });
+    host.emit({type:'folderRegistry', roots:[{id:'project', path:root, favorite:false}]});
+    host.emit({type:'folderRoot', rootId:'project', target:root});
     const request = host.packets.filter((packet: any) => packet.type === 'listFolder').at(-1);
-    host.emit({ type: 'folderEntries', root, path: root, requestId: request.requestId, entries: tabs });
+    host.emit({ type: 'folderEntries', rootId: 'project', root, path: root, requestId: request.requestId, entries: tabs });
   });
   const rows = page.locator('.file-tree-row');
   await expect(rows.first()).toHaveCSS('height','32px');
   await expect(rows.first()).toHaveCSS('font-size','13px');
-  await expect(page.locator('.folder-filter')).toHaveCSS('font-size','13px');
+  await expect(page.locator('.folder-actions button').first()).toHaveCSS('font-size','13px');
   await expect(page.locator('.document-tab.active')).toHaveCSS('width','180px');
   await expect(page.locator('.document-tab.active .tab-select')).toHaveCSS('font-size','13px');
   const treeIcon = rows.first().locator('.icon-markdown');

@@ -39,7 +39,7 @@
 #open-file-list button{display:flex;align-items:center;gap:7px;width:100%;height:var(--file-row-height);padding:0 10px;white-space:nowrap;text-align:left}
 #open-file-list button:focus{outline:1px solid var(--accent);outline-offset:-2px;background:var(--selection)}
 #open-file-list button[aria-checked=true]::after{content:'✓';margin-left:auto;color:var(--accent);font-weight:600}
-.sidebar-chooser button{flex:1;font-size:calc(var(--ui-size) + 1px);font-weight:500;color:var(--muted)}.sidebar-chooser button[aria-pressed=true]{color:var(--text);box-shadow:inset 0 -2px var(--tab-indicator,#2b8c69);background:var(--paper)}.outline-pane,.folder-pane{display:flex;flex-direction:column;flex:1;min-height:0}.folder-actions{display:flex;gap:3px;padding:10px 10px 4px}.folder-actions button{font-size:var(--ui-size,12px);padding:6px}.folder-actions button:first-child{margin-right:auto}.folder-root{font-size:var(--ui-size,12px);font-weight:650;padding:10px 16px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}.folder-filter{border-radius:5px;margin:0 12px 8px;min-width:0;padding:7px 8px;background:var(--paper);color:var(--text);border:1px solid var(--line);font-size:var(--ui-size)}.folder-excluded{font-size:calc(var(--ui-size) - 1px);color:var(--muted);padding:0 12px 8px;display:flex;align-items:center;gap:6px}.folder-tree{flex:1;overflow:auto;min-height:0;font-size:var(--ui-size,12px);padding-bottom:12px}.file-tree-row{display:flex;align-items:center;min-height:32px;white-space:nowrap;cursor:default;padding-right:8px;min-width:0}.file-tree-row>span:last-child{padding-block:3px;margin-left:6px}.file-tree-row:hover,.file-tree-row[aria-selected=true]{background:var(--selection)}.file-tree-row.current-file{font-weight:600;color:var(--accent)}.file-tree-row:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+.sidebar-chooser button{flex:1;font-size:calc(var(--ui-size) + 1px);font-weight:500;color:var(--muted)}.sidebar-chooser button[aria-pressed=true]{color:var(--text);box-shadow:inset 0 -2px var(--tab-indicator,#2b8c69);background:var(--paper)}.outline-pane,.folder-pane{display:flex;flex-direction:column;flex:1;min-height:0}.folder-actions{display:flex;gap:3px;padding:10px 10px 4px}.folder-actions button{font-size:var(--ui-size,12px);padding:6px}.folder-actions button:first-child{margin-right:auto}.folder-tree{flex:1;overflow:auto;min-height:0;font-size:var(--ui-size,12px);padding-bottom:12px}.file-tree-row{display:flex;align-items:center;min-height:32px;white-space:nowrap;cursor:default;padding-right:8px;min-width:0}.file-tree-row>span:last-child{padding-block:3px;margin-left:6px}.file-tree-row:hover,.file-tree-row[aria-selected=true]{background:var(--selection)}.file-tree-row.current-file{font-weight:600;color:var(--accent)}.file-tree-row:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .file-caret{display:grid;place-items:center;flex:0 0 20px;height:26px;color:var(--muted)}
 
 .file-tree-row[aria-expanded] .file-caret{cursor:pointer}
@@ -218,3 +218,19 @@
 @media(forced-colors:active) {
   .document-tab.active .tab-name,[role=treeitem][aria-selected=true]>span:last-child { text-decoration:underline }
 }
+
+.folder-actions{align-items:center;flex-wrap:wrap;padding:9px 10px}
+.folder-actions button,.folder-tree button{display:flex;align-items:center;gap:5px;min-width:0;min-height:28px;border-radius:5px;color:var(--muted);font-size:var(--ui-size);padding:5px}
+.folder-actions button:first-child{color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent);padding:5px 7px;font-weight:600}
+.folder-actions button:first-child:hover{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.root-row,.root-options{display:flex;align-items:center;margin:1px 6px;min-height:32px;border-radius:6px}
+.root-row:is(:hover,:focus-within){background:var(--selection)}
+.folder-tree .root-name{flex:1;justify-content:flex-start;gap:6px;text-align:left;padding:4px 2px;white-space:nowrap;color:var(--text);font-weight:600;min-height:32px}
+.folder-tree .root-name:hover{background:transparent}
+.folder-tree .root-name small{overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-weight:400;font-size:calc(var(--ui-size) - 2px)}
+.folder-tree .root-name[aria-expanded=true] .workspace-file-icon{color:var(--active-icon,var(--accent))}
+.folder-tree .root-star[aria-pressed=true] svg{color:light-dark(#ab710a,#f5c869);fill:currentColor}
+.folder-tree .root-options{flex-wrap:wrap;padding:2px 5px;justify-content:flex-end;background:var(--paper);border:1px solid var(--line)}
+.folder-tree .root-options button{font-size:calc(var(--ui-size) - 1px);color:var(--text)}
+.folder-tree .root-options button:hover,.folder-tree .root-star:hover,.folder-tree .root-more:hover{background:color-mix(in srgb,var(--muted) 13%,transparent)}
+.folder-tree .root-name>.workspace-action-icon{width:14px;height:14px;color:var(--muted)}
