@@ -21,7 +21,7 @@ async function launch() {
   // A killed WebView2 process may briefly keep its old debug endpoint alive.
   // Each launch gets a fresh port so recovery checks cannot attach to that process.
   const listener = net.createServer(); listener.listen(0, '127.0.0.1'); await once(listener, 'listening'); const port = listener.address().port; await new Promise(r => listener.close(r));
-  env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1`;
+  env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1 --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling`;
   child = spawn(path.join(payload, 'Folio.exe'), [], { env, windowsHide: true, stdio: 'ignore' });
   await waitFor(async () => (await fetch(`http://127.0.0.1:${port}/json/version`)).ok, 'WebView2 startup timeout', 45000);
   browser = await waitFor(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 2000 }), 'WebView2 debug connection timeout');
@@ -31,6 +31,16 @@ async function launch() {
 }
 const packet = data => page.evaluate(data => window.chrome.webview.postMessage(data), data);
 const state = () => page.evaluate(() => window.folio.snapshot());
+async function captureTheme(name) {
+  const file = path.join(profile, name);
+  try {
+    await page.screenshot({ path: file, timeout: 5000 });
+  } catch (error) {
+    // A background WebView2 can miss the first frame after switching themes.
+    if (error.name !== 'TimeoutError') throw error;
+    await page.screenshot({ path: file, timeout: 15000 });
+  }
+}
 async function cleanClose() { const exited = once(child, 'exit'); await packet({ type: 'command', name: 'close' }); let timer; try { await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Close timeout')), 15000); })]); } finally { clearTimeout(timer); } await browser.close().catch(() => {}); }
 try {
   const doc = path.join(profile, '한글 공백.md');
@@ -57,10 +67,14 @@ try {
   assert.equal(await readFile(doc, 'utf8'), '# 외부 수정\n'); assert.equal((await state()).dirty, true); tests.push('External conflict cancel preserves both versions');
   await packet({ type: 'command', name: 'save' }); await page.getByRole('button', { name: '덮어쓰기', exact: true }).click();
   await waitFor(async () => (await readFile(doc, 'utf8')).includes('복구할 내용') && !(await state()).dirty, 'Conflict overwrite failed');
+  const lineHeight = () => page.locator('.ProseMirror').evaluate(e => getComputedStyle(e).lineHeight);
+  const originalLineHeight = await lineHeight();
   await page.getByRole('button', { name: '설정' }).click(); await page.locator('#host-body-spacing').fill('1.50'); await page.locator('#host-body-spacing').dispatchEvent('input');
+  await waitFor(async () => (await lineHeight()) !== originalLineHeight, 'Line spacing preview failed');
   await page.locator('#host-font-family').fill('Batang');
   await waitFor(async () => (await page.locator('.ProseMirror').evaluate(e => getComputedStyle(e).fontFamily)).includes('Batang'), 'Font preview failed');
-  await page.getByRole('button', { name: '취소', exact: true }).click(); await waitFor(async () => (await page.locator('.ProseMirror').evaluate(e => getComputedStyle(e).lineHeight)) === '29.25px', 'Settings cancel failed');
+  await page.getByRole('button', { name: '취소', exact: true }).click();
+  await waitFor(async () => (await lineHeight()) === originalLineHeight, 'Settings cancel failed');
   assert(!(await page.locator('.ProseMirror').evaluate(e => getComputedStyle(e).fontFamily)).includes('Batang'));
   await page.getByRole('button', { name: '설정' }).click(); await page.locator('#host-body-spacing').fill('1.50'); await page.locator('#host-body-spacing').dispatchEvent('input'); await page.locator('.host-dialog').getByRole('button', { name: '저장', exact: true }).click();
   await waitFor(async () => JSON.parse(await readFile(path.join(profile, 'settings.json'), 'utf8')).BodyLineHeight === 1.5, 'Settings save failed'); tests.push('Settings preview / cancel / persistence');
@@ -128,7 +142,10 @@ try {
       getComputedStyle(el).getPropertyValue('--workspace-tint').trim()), tint);
   }
   tests.push('Seven workspace themes apply and persist through the native picker');
-  await page.screenshot({ path: path.join(profile, 'native-light.png') }); await packet({ type: 'command', name: 'theme' }); await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark'); await page.screenshot({ path: path.join(profile, 'native-dark.png') });
+  await captureTheme('native-light.png');
+  await packet({ type: 'command', name: 'theme' });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await captureTheme('native-dark.png');
   await packet({ type: 'command', name: 'save' }); await waitFor(async () => !(await state()).dirty, 'Final save failed'); await cleanClose();
   await launch();
   for (const [name, id, background] of [
