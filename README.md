@@ -1,28 +1,55 @@
-Updated: 2026-12-24 09:16 KST (UTC+09:00)
+Updated: 2026-12-24 12:25 KST (UTC+09:00)
 
 # Folio
 
-**A lightweight Markdown editor for Windows.** Star your project folders, edit formatted Markdown directly, and share your work as a single `.md` file with images or an editable Word document. Your files stay local. No account or subscription required.
+**A lightweight Markdown editor for Windows, built to help you manage project context when working with AI agents like Codex and Claude.**
+
+Review the plans, diagrams, and code your agent generates. Edit them in place, save your decisions in Markdown, and point the agent to the revised files for its next task.
+
+**4.75 MiB online installer** for Windows x64. Markdown editing, Mermaid diagrams, image tools, and Word export work out of the box. No plugins or Folio account required.
 
 [**Download Folio 0.2.19 for Windows x64**](https://github.com/bryan-white-1/folio/releases/download/v0.2.19/Folio-Setup-0.2.19-win-x64-online.msi) · [Portable ZIP](https://github.com/bryan-white-1/folio/releases/download/v0.2.19/Folio-0.2.19-native-win-x64.zip) · [Release notes](RELEASE_NOTES.md) · [Build from source](#build-from-source) · [Code signing policy](#code-signing-policy)
 
-![Folio with Coastal rides starred above two other folders and a route brief open with a Mermaid diagram and a table](docs/images/folio-overview.png)
+![Folio showing a starred Ticket routing folder, open YAML and Python tabs, and a Markdown plan with a Mermaid flowchart and routing rules](docs/images/folio-overview.png)
+
+*Review a proposed workflow. The Mermaid diagram in `Routing plan.md` shows how a ticket reaches a queue. Switch to `rules.yaml` or `router.py` to check the implementation against the plan.*
 
 ## Features
 
-- **Favorite folders.** Choose **Files → Add folder** to browse several projects in one sidebar. Star a folder to keep it at the top. Folio remembers your folders and favorites across restarts. Right-click a folder to open it in File Explorer or remove it from the list without deleting its files.
-- **Embedded images.** Paste a screenshot or insert a local image, then save. Folio embeds images by default so you can share a single `.md` file. You can crop, rotate, or resize an image right in the document.
-- **Word export.** Choose **More → Export to Word…** to save your current edits as a `.docx` copy. Headings, lists, and tables stay editable in Word. Folio includes local images and renders Mermaid diagrams as graphics.
+| Task | How Folio helps |
+| --- | --- |
+| Organize work folders | Choose **Files → Add folder** to browse multiple projects together. Star favorites to keep them at the top across restarts. |
+| Review AI-generated diagrams | Mermaid blocks render directly in Markdown. Zoom in to inspect a diagram or choose **Edit source** to revise it. |
+| Navigate long documents | **Outline** builds a searchable table of contents from Markdown headings. Jump to a section or rename it in the sidebar. |
+| Keep images with your notes | Paste a screenshot or insert a local image. Crop, rotate, flip, or resize it. Folio embeds images in the `.md` file by default when you save. |
+| Edit code and configuration | Open plain text (`.txt`), Python, YAML, JSON, Java, C, and C++ files in tabs alongside your Markdown. Use syntax highlighting and find-and-replace in Text mode. |
+| Share an editable Word copy | **More → Export to Word…** creates a `.docx` with editable headings, lists, and tables. It includes local images and renders Mermaid diagrams as graphics. |
 
-![Folio in dark mode with an embedded elevation chart selected, image editing controls visible, and Export to Word highlighted in the More menu](docs/images/folio-word-export.png)
+## Review the routing logic
 
-If another Markdown viewer blocks embedded images, turn off **Settings → Embed images in Markdown** and save again. Folio extracts the images into an adjacent `assets` folder. Share that folder alongside the `.md` file.
+![Folio’s expanded Mermaid viewer showing four routing branches, with the path from Multiple topics to Human review highlighted in orange](docs/images/folio-mermaid-review.png)
+
+*Follow the orange branch. A refund request that also mentions a missing shipment should go to human review. Use **Zoom in** to inspect the diagram or **Fit width** to see all four branches.*
+
+![Folio in dark mode showing the report outline, a selected chart with resize and edit controls, and Export to Word highlighted](docs/images/folio-word-export.png)
+
+*Turn test results into the next task. In `Review.md`, the embedded chart shows where routing failed most often. The outline links to the findings and the next task for the agent. Export a Word copy for reviewers.*
+
+## Give your agent the revised context
+
+Save your edits. In **Files**, select one or more files from the same folder and press `Ctrl+Shift+C` to copy their full paths. Paste the paths into a prompt for an agent that has access to those files. Folio keeps the files local and does not send them to an AI service.
+
+![Python code open in Folio with Review.md, router.py, and Routing plan.md selected and Copy full path highlighted](docs/images/folio-agent-context.png)
+
+*Give the agent the plan, the implementation, and the test results together. **Copy full path** puts all three paths on the clipboard, one per line.*
+
+> Read `Routing plan.md` and `Review.md`. Add a test for a customer asking for a refund on a missing shipment. Check that `router.py` sends the ticket to human review, then update the report with the result.
 
 ## Editing in Folio
 
-Switch between **Rendered** and **Source** with `Ctrl+Shift+M`. Use the heading outline to jump between sections, drag table columns to resize them, or open a Mermaid diagram for a closer look.
+Switch between **Rendered** and **Source** with `Ctrl+Shift+M`. For focused writing, choose **More → Enter focus mode**. Adjust text size and line spacing in **Settings**, or choose from seven themes. The interface is available in English and Korean.
 
-For focused writing, choose **More → Enter focus mode**. Adjust text size and line spacing in **Settings**, or choose from seven themes. The interface is available in English and Korean.
+If another Markdown viewer blocks embedded images, turn off **Settings → Embed images in Markdown** and save again. Share the resulting `assets` folder alongside the `.md` file.
 
 ## Install
 
