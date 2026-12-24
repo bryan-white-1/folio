@@ -28,20 +28,70 @@ async function launch() {
   browser.contexts().forEach(context => context.setDefaultTimeout(15000));
   page = await waitFor(() => browser.contexts().flatMap(c => c.pages()).find(p => p.url().startsWith('https://folio.local')), 'No Folio page');
   await page.waitForFunction(() => window.folio && document.getElementById('native-shell'));
+  await page.evaluate(() => { window.chrome.webview.addEventListener('message', e => { if(e.data.type==='hostState') window.testHostState=e.data; }); });
 }
 const packet = data => page.evaluate(data => window.chrome.webview.postMessage(data), data);
 const state = () => page.evaluate(() => window.folio.snapshot());
-async function cleanClose() { const exited = once(child, 'exit'); await packet({ type: 'command', name: 'close' }); let timer; try { await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Close timeout')), 15000); })]); } finally { clearTimeout(timer); } await browser.close().catch(() => {}); }
+async function cleanClose(choice) {
+  const exited = once(child, 'exit');
+  await packet({ type: 'command', name: 'close' });
+  if (choice) await page.locator('.host-exit-dialog').getByRole('button', {name:choice, exact:true}).click();
+  let timer;
+  try { await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Close timeout')), 15000); })]); }
+  finally { clearTimeout(timer); }
+  await browser.close().catch(() => {});
+}
 try {
   const project = path.join(profile, 'project'); await mkdir(path.join(project,'src'), {recursive:true}); await mkdir(path.join(project,'node_modules'), {recursive:true});
   const md = path.join(project, 'README.md'), py = path.join(project,'src','main.py'), json = path.join(project,'data.json');
   await writeFile(md, '# Project\n\nProject notes\n\n| Source |\n| --- |\n| [greet](../project/src/main.py#L2) |\n'); await writeFile(py, '\ufeffdef greet():\r\n    return "hello"\n# end'); await writeFile(json, '{"count":1}\n');
   await launch();
-  await page.evaluate(() => { window.chrome.webview.addEventListener('message', e => { if(e.data.type==='hostState') window.testHostState=e.data; }); });
   const host = () => page.evaluate(() => window.testHostState);
   const open = async p => { await packet({type:'command',name:'openPath',path:p}); await waitFor(async () => (await host())?.path.toLowerCase()===p.toLowerCase() && (await state()).documentId===(await host()).documentId, 'Open '+p); };
   const activate = async id => { await packet({type:'command',name:'activateTab',path:id}); await waitFor(async () => (await state()).documentId===id,'Activate tab'); };
   const edit = async value => { if((await state()).kind==='markdown') await page.locator('#source-mode').click(); await page.locator('.cm-content').click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(value); };
+  {
+    const first = path.join(profile, 'notes.txt'), second = path.join(project, 'notes.txt');
+    await writeFile(first, 'A'); await writeFile(second, 'B');
+    await open(first); await edit('1');
+    await packet({type:'command', name:'close'});
+    await page.getByRole('heading', {name:'변경 내용을 저장할까요?', exact:true}).waitFor();
+    await page.locator('.host-dialog').getByRole('button', {name:'취소'}).click();
+    await open(second); await edit('2'); await open(json);
+    const original = (await state()).documentId;
+    const dialog = page.locator('.host-exit-dialog');
+    await packet({type:'command', name:'close'});
+    await dialog.waitFor();
+    assert.deepEqual(await dialog.locator('li b').allTextContents(), ['notes.txt','notes.txt']);
+    assert.deepEqual(await dialog.locator('li span').allTextContents(), [profile,project]);
+    assert.equal(await dialog.locator('input').count(),0);
+    assert.equal((await state()).documentId,original);
+    await page.keyboard.press('Escape'); await dialog.waitFor({state:'detached'});
+    assert.equal((await state()).documentId,original);
+    assert.equal((await host()).tabs.filter(t=>t.dirty).length,2);
+    await writeFile(second,'external');
+    await packet({type:'command', name:'close'});
+    await dialog.getByRole('button',{name:'모두 저장 후 종료'}).click();
+    await page.getByRole('heading',{name:'외부에서 변경된 파일'}).waitFor();
+    await page.locator('.host-dialog').getByRole('button',{name:'취소'}).click();
+    assert.equal(await readFile(first,'utf8'),'A1'); assert.equal(await readFile(second,'utf8'),'external');
+    assert.equal((await state()).text,'B2'); assert((await state()).dirty);
+    await writeFile(second,'B');
+    await open(first); await edit('3');
+    await cleanClose('모두 저장 후 종료');
+    assert.equal(await readFile(first,'utf8'),'A13'); assert.equal(await readFile(second,'utf8'),'B2');
+    await assert.rejects(access(path.join(profile,'recovery.json')), {code:'ENOENT'});
+    tests.push('Single and batch exit, duplicate names, clean active tab, Escape, conflict cancellation and save all');
+    await launch(); await open(first); await edit('4');
+    await packet({type:'command', name:'new'});
+    await waitFor(async()=> (await state()).kind==='markdown' && (await state()).dirty,'Unsaved draft');
+    await cleanClose('저장하지 않고 종료');
+    assert.equal(await readFile(first,'utf8'),'A13');
+    await assert.rejects(access(path.join(profile,'recovery.json')), {code:'ENOENT'});
+    tests.push('Discard all including an untitled draft without changing files or retaining recovery');
+    await unlink(first); await unlink(second);
+    await launch();
+  }
   const payloadFile = path.join(project, 'payload.json');
   const longLine = JSON.stringify({rows: Array(32000).fill({name:'choice', options:[1, 2, 3], selected:false})});
   await writeFile(payloadFile, longLine);
@@ -235,11 +285,22 @@ try {
   tests.push('Mixed Markdown/Text tabs, automatic language, case-insensitive deduplication, isolated undo, byte-preserving Text save');
   await page.locator('[data-pane=files]').click();
   await page.locator('.folder-tree .file-tree-row').first().waitFor();
+  const dirtyRow = page.locator('.folder-tree').getByRole('treeitem',{name:'README.md',exact:true});
+  await dirtyRow.click(); await page.keyboard.press('Delete');
+  await page.getByText('변경한 파일을 먼저 저장하거나 선택에서 제외하세요.', {exact:true}).waitFor();
+  await page.locator('.host-dialog').getByRole('button',{name:'확인'}).click();
+  await access(md);
+  tests.push('Recycle refuses an inactive tab with unsaved changes');
   assert.equal(await page.locator('.folder-tree').getByText('node_modules',{exact:true}).count(),0);
-  await page.locator('.folder-tree').getByText('src',{exact:true}).dblclick(); await page.locator('.folder-tree').getByText('main.py',{exact:true}).waitFor();
+  const srcFolder = page.locator('.folder-tree').getByRole('treeitem',{name:'src',exact:true});
+  // Saving main.py can already reveal its parent. Start the expansion check collapsed.
+  await srcFolder.press('ArrowLeft');
+  assert.equal(await srcFolder.getAttribute('aria-expanded'),'false');
+  await srcFolder.dblclick();
+  await page.locator('.folder-tree').getByText('main.py',{exact:true}).waitFor();
   await page.locator('.folder-tree').getByText('data.json',{exact:true}).dblclick(); await waitFor(async()=>(await state()).documentId===jsonId,'Tree opens existing tab');
-  await page.locator('.root-more').click();
-  await page.locator('.root-options').getByText('등록 해제', {exact:true}).click();
+  await page.locator('.root-name').click({button:'right'});
+  await page.getByRole('menuitem', {name:'폴더 등록 해제'}).click();
   await page.locator('.root-row').waitFor({state:'detached'});
   tests.push('Lazy folder expansion, default exclusions, file opening from tree');
   await activate(mdId); assert((await state()).text.includes('unsaved markdown'));
@@ -324,6 +385,13 @@ try {
   await tree.locator('.favorite-row').waitFor();
   assert.deepEqual(await names(), ['project', 'project-old']);
   await tree.getByText('second.md', {exact:true}).waitFor();
+  const secondRow = tree.getByRole('treeitem',{name:'second.md',exact:true});
+  await secondRow.click(); await page.keyboard.press('Delete');
+  await page.locator('.host-dialog').getByRole('button',{name:'휴지통으로 이동'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.host-dialog').waitFor({state:'detached'});
+  assert.equal(await readFile(path.join(secondary,'second.md'),'utf8'),'# Second');
+  tests.push('Cancelling recycle keeps the file');
   await tree.getByText('README.md', {exact:true}).waitFor();
   await packet({type:'command', name:'registerFolder', path:path.join(project, 'src')});
   await tree.getByText('main.py', {exact:true}).waitFor();
@@ -349,8 +417,8 @@ try {
   await restored.locator('.favorite-row .root-name').click();
   await restored.getByText('README.md', {exact:true}).dblclick();
   await waitFor(async () => (await state()).text.includes('Project notes'), 'Open from restored tree');
-  await restored.locator('.favorite-row .root-more').click();
-  await restored.getByText('등록 해제', {exact:true}).click();
+  await restored.locator('.favorite-row .root-name').press('Shift+F10');
+  await page.getByRole('menuitem', {name:'폴더 등록 해제'}).click();
   await restored.locator('.favorite-row').waitFor({state:'detached'});
   assert.equal(await restored.locator('.root-row').count(), 1);
   assert(await page.locator('[data-folder=reveal]').isDisabled());

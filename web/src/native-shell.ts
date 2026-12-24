@@ -211,11 +211,32 @@ export function installNativeShell(bridge: Bridge | undefined, exportPlain: () =
   }
   function showNext() {
     if (modal || !dialogs.length) return;
-    const p = dialogs.shift()!; const d = createDialog(p.title, 'host');
+    const p = dialogs.shift()!;
+    const files: { name: string; folder: string; tab: number }[] | undefined = p.exitDocuments;
+    const d = createDialog(files ? tr`문서 ${files.length}개의 변경 내용을 저장할까요?` : p.title, 'host');
+    if (files) {
+      d.dialog.classList.add('host-exit-dialog');
+      const list = document.createElement('ul');
+      list.tabIndex = 0;
+      list.setAttribute('aria-labelledby', 'host-dialog-title');
+      for (const file of files) {
+        const row = document.createElement('li');
+        const name = document.createElement('b'); name.textContent = file.name;
+        const folder = document.createElement('span');
+        folder.textContent = file.folder || tr`새 문서 · 탭 ${file.tab}`;
+        row.append(fileIcon(file.name), name, folder); list.append(row);
+      }
+      d.body.append(list);
+    }
     const text = document.createElement('p'); text.textContent = p.message; d.body.append(text);
+    text.id = 'host-dialog-message'; d.dialog.setAttribute('aria-describedby', text.id);
     let answered = false;
     const answer = (choice: number) => { if (answered) return; answered = true; send({ type: 'hostDialogResult', id: p.id, choice }); d.dialog.close(); };
-    p.buttons.forEach((label: string, i: number) => d.button(label, () => answer(i), i === 0));
+    if (files) {
+      d.button(p.buttons[1], () => answer(1));
+      d.button(p.buttons[2], () => answer(2));
+      d.button(p.buttons[0], () => answer(0), true).autofocus = true;
+    } else p.buttons.forEach((label: string, i: number) => d.button(label, () => answer(i), i === 0));
     d.dialog.addEventListener('cancel', e => { e.preventDefault(); answer(-1); }); d.dialog.showModal();
   }
   function recent() {
@@ -428,6 +449,7 @@ export function installNativeShell(bridge: Bridge | undefined, exportPlain: () =
     else if (p.type === 'hostCursor') { active = p.headingId ?? ''; shell.querySelectorAll<HTMLElement>('[data-heading]').forEach(row => { const selected = row.dataset.heading === active; row.setAttribute('aria-selected', String(selected)); row.tabIndex = selected ? 0 : -1; }); }
     else if (p.type === 'hostAction') action(p.name);
     else if (p.type === 'hostDialog') { dialogs.push(p); if (modal && localDialog !== 'host') modal.close(); showNext(); }
-    workspace(p);
+    workspace.receive(p);
   });
+  return workspace.saveFolder;
 }

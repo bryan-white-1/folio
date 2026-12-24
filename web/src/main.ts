@@ -38,7 +38,8 @@ import { renderedHeadingStatus, sourceHeadingStatus, sourceHeadingChanges, sourc
 import { tableContext, tableCommand, nextTableCell, appendTableRowAtEnd, emptyTableMarkdown, validTableSize, type TableAction } from './table-commands';
 import { FormatToolbar } from './format-toolbar';
 import { tableClipboard, serializeTableSelection } from './table-clipboard';
-import { sourceTaskStatus, sourceTaskChanges, renderedTaskStatus, toggleTaskList, splitTaskItem } from './task-commands';
+import { sourceTaskStatus, sourceTaskChanges, renderedTaskStatus, toggleTaskList } from './task-commands';
+import { configureListIndent, listKey } from './list-commands';
 import { removeCodeBlocks, selectedCodeBlocks, sourceCodeBlocks, sourceCodeRemoval } from './code-commands';
 import { installImageClipboard } from './image-clipboard';
 import { RenderedSearch, renderedSearchPlugin } from './rendered-search';
@@ -57,7 +58,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const bridge = window.chrome?.webview;
 document.documentElement.lang = language;
 translateUi(document.body);
-installNativeShell(bridge, exportWithoutColor);
+const getSaveFolder = installNativeShell(bridge, exportWithoutColor);
 $('editor-file-icon').append(fileIcon('.md'));
 const imagePreview = installImagePreview();
 const nativeHtml = !!bridge && new URLSearchParams(location.search).get('native') === '1';
@@ -787,7 +788,11 @@ async function receive(packet: HostPacket) {
       else if (htmlView !== 'source') htmlPreview.show(model.text, documentId, true);
       configureDocument(); publish(); toast(t('문서를 저장했습니다')); break;
     case 'snapshot':
-      await settleComposition(); flushRendered(); publish(); send({ type: 'snapshot', requestId: packet.requestId, ...snapshot(), destinations: packet.forSave && kind === 'markdown' ? imageDestinations(model.text, packet.embedImages === true) : undefined, mode, cursor: model.cursor }); break;
+      await settleComposition(); flushRendered(); publish();
+      send({ type: 'snapshot', requestId: packet.requestId, ...snapshot(), mode, cursor: model.cursor,
+        saveFolder: packet.forSave ? getSaveFolder?.() : undefined,
+        destinations: packet.forSave && kind === 'markdown' ? imageDestinations(model.text, packet.embedImages === true) : undefined });
+      break;
     case 'jump': await jump(packet.id); break;
     case 'theme': document.documentElement.dataset.theme = packet.value; refreshDiagrams(); break;
     case 'configuration': {
@@ -844,6 +849,7 @@ async function start() {
   model.load(welcome);
   editor = await Editor.make().config(ctx => {
     configureLayout(ctx);
+    configureListIndent(ctx);
     ctx.update(remarkStringifyOptionsCtx, options => ({ ...options, handlers: {
       ...options.handlers,
       folioColor: colorHandler,
@@ -933,18 +939,24 @@ document.addEventListener('keydown', e => {
   const inEditor = e.target instanceof Element && !!e.target.closest('.ProseMirror, .cm-editor');
   if (inEditor && mode === 'rendered') {
     const view = editor.action(ctx => ctx.get(editorViewCtx));
-    if (e.key === 'Enter') syncRenderedTextSelection(view);
+    const listShortcut = !view.composing && !e.ctrlKey && !e.altKey && !e.metaKey &&
+      e.target === view.dom &&
+      (e.key === 'Tab' || (!e.shiftKey && (e.key === 'Enter' || e.key === 'Backspace')));
+    if (listShortcut || e.key === 'Enter') syncRenderedTextSelection(view);
     const state = view.state;
     if (state.selection instanceof GapCursor && e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault(); e.stopImmediatePropagation(); void applyTable(createParagraphNear); return;
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && splitTaskItem(state)) {
-      e.preventDefault(); e.stopImmediatePropagation();
-      flushRendered(); model.breakGroup();
-      editor.action(ctx => { const view = ctx.get(editorViewCtx); splitTaskItem(view.state, view.dispatch, view); });
-      flushRendered(); model.breakGroup(); publish(); return;
-    }
     const c = tableContext(state);
+    if (!c && listShortcut) {
+      const tr = listKey(state, e.shiftKey ? 'Shift-Tab' : e.key);
+      if (tr) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        flushRendered(); model.breakGroup();
+        view.dispatch(tr.scrollIntoView());
+        flushRendered(); model.breakGroup(); publish(); return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && appendTableRowAtEnd(state)) {
       e.preventDefault(); e.stopImmediatePropagation(); void applyTable(appendTableRowAtEnd); return;
     }

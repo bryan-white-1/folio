@@ -14,6 +14,37 @@ inline bool containsPath(const fs::path &root, const fs::path &path) {
         CompareStringOrdinal(prefix.c_str(), int(prefix.size()), path.c_str(), int(prefix.size()), TRUE) == CSTR_EQUAL);
 }
 
+inline fs::path checkedFolder(const fs::path &base, const fs::path &dir) {
+    if (!containsPath(base, dir)) throw std::runtime_error("프로젝트 폴더 밖은 탐색할 수 없습니다.");
+    auto root = folderPath(fs::canonical(base)), resolved = folderPath(fs::canonical(dir));
+    if (!containsPath(root, resolved)) throw std::runtime_error("프로젝트 폴더 밖은 탐색할 수 없습니다.");
+    for (auto p = dir; !same(p, base); p = p.parent_path()) {
+        auto attrs = GetFileAttributesW(p.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || p == p.parent_path()) throw std::runtime_error("폴더를 열 수 없습니다.");
+        if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) throw std::runtime_error("연결 폴더는 순환 탐색 방지를 위해 펼치지 않습니다.");
+    }
+    return resolved;
+}
+
+inline bool excludedFolder(const fs::path &p) {
+    auto name = upper(p.filename().wstring());
+    return name == L".GIT" || name == L"NODE_MODULES" || name == L"DIST" ||
+           name == L"BUILD" || name == L".TOOLS" || name == L"BIN" || name == L"OBJ";
+}
+
+inline fs::path workingFolder(const fs::path &root, const fs::path &dir) {
+    if (!dir.is_absolute() || dir.native().find(L'\0') != std::wstring::npos)
+        throw std::runtime_error("폴더를 열 수 없습니다.");
+    auto path = folderPath(dir);
+    auto resolved = checkedFolder(root, path);
+    if (!fs::is_directory(resolved) || !same(path, resolved) ||
+        (GetFileAttributesW(root.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
+        throw std::runtime_error("폴더를 열 수 없습니다.");
+    for (auto p = path; !same(p, root); p = p.parent_path())
+        if (excludedFolder(p) || p == p.parent_path()) throw std::runtime_error("폴더를 열 수 없습니다.");
+    return path;
+}
+
 struct FolderRegistry {
     struct Root {
         std::string id;
@@ -27,6 +58,22 @@ struct FolderRegistry {
     const Root *containing(const fs::path &path) const {
         for (auto &r : roots) if (containsPath(r.path, path)) return &r;
         return nullptr;
+    }
+    fs::path saveFolder(const std::string &selection) const {
+        try {
+            fs::path dir(wide(selection));
+            if (!dir.is_absolute()) return {};
+            dir = folderPath(dir);
+            if (auto root = containing(dir)) {
+                auto resolved = checkedFolder(root->path, dir);
+                // A missing or unreadable folder should not prevent opening the save dialog.
+                if (fs::is_directory(resolved)) {
+                    fs::directory_iterator probe(resolved);
+                    return resolved;
+                }
+            }
+        } catch (const std::exception &) {}
+        return {};
     }
     bool overlaps(const fs::path &path) const {
         for (auto &r : roots) if (containsPath(path, r.path) || containsPath(r.path, path)) return true;

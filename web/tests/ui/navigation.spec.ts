@@ -31,6 +31,30 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(() => !!(window as any).folio);
 });
 
+test('batch exit scrolls only the file list and keeps all actions accessible', async ({ page }) => {
+  await page.setViewportSize({width: 620, height: 440});
+  await page.goto('/?native=1&lang=en');
+  await page.waitForFunction(() => !!(window as any).folio);
+  const show = () => page.evaluate(() => (window as any).testHost.emit({
+    type: 'hostDialog', id: 'exit', title: 'Save your changes?', message: 'If you exit without saving, your changes will be lost.',
+    buttons: ['Save all and exit', 'Exit without saving', 'Cancel'],
+    exitDocuments: Array.from({length: 30}, (_, i) => ({
+      name: i ? 'notes.md' : 'Untitled.txt', folder: i ? 'C:/' + 'a'.repeat(140) + '/' + i : '', tab: i + 1
+    }))
+  }));
+  await show();
+  const dialog = page.getByRole('dialog', {name: 'Save changes to 30 documents?'});
+  await expect(dialog.getByRole('button', {name:'Save all and exit'})).toBeFocused();
+  await expect(dialog.getByText('New document · Tab 1')).toBeVisible();
+  await dialog.getByRole('listitem').last().scrollIntoViewIfNeeded();
+  expect(await dialog.evaluate(el => el.querySelector('ul')!.scrollTop > 0 && el.scrollHeight === el.clientHeight && el.scrollWidth === el.clientWidth)).toBe(true);
+  for (const button of await dialog.getByRole('button').all()) await expect(button).toBeInViewport({ratio:1});
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).testHost.packets.filter((p:any) => p.type === 'hostDialogResult')))
+    .toEqual([{type:'hostDialogResult', id:'exit', choice:2}]);
+});
+
 test('a single click on an external table link requests the default browser', async ({ page }) => {
   const url = 'https://example.org/docs?q=table#links';
   await load(page, '| Docs |\n| --- |\n| [Guide](' + url + ') |\n');
@@ -72,11 +96,81 @@ test('folder controls send only root IDs and stay usable at minimum sidebar widt
   await expect(pane.locator('.folder-actions + .folder-tree > .root-row:first-child')).toBeVisible();
   await pane.getByRole('button',{name:'Add folder',exact:true}).click();
   await pane.getByRole('button',{name:'Add to favorites'}).click();
-  await pane.getByRole('button',{name:'More'}).click();
-  await pane.getByRole('button',{name:'Remove folder'}).click();
+  await expect(pane.locator('.root-row button')).toHaveCount(2);
+  await pane.locator('.root-name').click({button:'right'});
+  const menu = page.locator('.file-actions-menu');
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Open in File Explorer','Copy full pathCtrl+Shift+C','Paste hereCtrl+V','Add to favorites','Remove folder from list',
+  ]);
+  await expect(menu.getByRole('separator')).toHaveCount(2);
+  await menu.getByRole('menuitem',{name:'Remove folder from list'}).click();
   expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await page.evaluate(() => (window as any).testHost.packets.filter((p:any) => p.type === 'command')
     .map((p:any) => [p.name,p.path]))).toEqual([['registerFolder',''],['toggleFavorite','saved'],['unregisterFolder','saved']]);
+});
+
+test('Explorer menu, file selection, copy/paste, recycle and refresh stay scoped to the file tree', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = (window as any).testHost, root = 'C:/Work';
+    host.state();
+    host.emit({ type: 'folderRegistry', roots: [{ id: 'work', path: root }] });
+    host.emit({ type: 'folderRoot', rootId: 'work', target: root });
+    host.showEntries = (names: string[]) => {
+      const req = host.packets.findLast((p: any) => p.type === 'listFolder');
+      host.emit({ ...req, type: 'folderEntries', root, entries: [
+        { name: 'docs', path: root + '/docs', directory: true },
+        ...names.map(name => ({ name, path: root + '/' + name })),
+      ] });
+    };
+    host.showEntries(['한 글.md', 'b.pdf', 'c.zip']);
+  });
+  const tree = page.locator('.folder-tree');
+  const last = (type: string) => page.evaluate(type => (window as any).testHost.packets.findLast((p: any) => p.type === type), type);
+  await tree.locator('.root-name').press('Shift+F10');
+  await page.getByRole('menuitem',{name:'탐색기에서 열기'}).click();
+  expect(await last('command')).toMatchObject({name:'openFolderInExplorer', path:'work'});
+  await tree.locator('[data-kind=folder]').click({button:'right'});
+  await expect(page.getByRole('menuitem',{name:/즐겨찾기|폴더 등록 해제/})).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const files = tree.locator('[data-kind=file]');
+  await files.first().click();
+  await files.last().click({ modifiers: ['Shift'] });
+  await expect(tree.locator('[aria-selected=true]')).toHaveCount(3);
+  await files.nth(1).click({ modifiers: ['Control'] });
+  await page.keyboard.press('Control+c');
+  expect(await last('fileAction')).toMatchObject({action:'copy', rootId:'work', folder:'C:/Work', names:['한 글.md','c.zip']});
+  await page.keyboard.press('Control+Shift+c');
+  expect(await last('command')).toMatchObject({name:'copySelectedPath', path:'C:/Work/한 글.md\r\nC:/Work/c.zip'});
+  await files.first().click({button:'right'});
+  await page.getByRole('menuitem', {name:'휴지통으로 이동'}).click();
+  expect(await last('fileAction')).toMatchObject({action:'recycle', names:['한 글.md','c.zip']});
+  await files.nth(1).click();
+  await page.keyboard.press('Shift+F10');
+  await page.getByRole('menuitem', {name:'탐색기에서 표시'}).click();
+  expect(await last('fileAction')).toMatchObject({action:'explore', names:['b.pdf']});
+  await page.keyboard.press('Delete');
+  expect(await last('fileAction')).toMatchObject({action:'recycle', names:['b.pdf']});
+  await tree.locator('[data-kind=folder]').click();
+  await page.keyboard.press('Control+v');
+  expect(await last('fileAction')).toMatchObject({action:'paste',folder:'C:/Work/docs',names:[]});
+  await tree.locator('.root-name').press('Control+v');
+  expect(await last('fileAction')).toMatchObject({action:'paste',folder:'C:/Work'});
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    host.emit({type:'fileResult', rootId:'work', folder:'C:/Work', paths:['C:/Work/new.md']});
+    host.showEntries(['new.md']);
+  });
+  await expect(files.first()).toBeFocused();
+  await expect(files.first()).toHaveAttribute('aria-selected', 'true');
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    host.emit({type:'refreshFolders'});
+    host.showEntries(['changed.md']);
+  });
+  await expect(files.first()).toContainText('changed.md');
+  await expect(files.first()).toHaveAttribute('aria-selected', 'false');
+  await tree.locator('.root-name').press('Delete');
+  expect((await last('fileAction')).action).toBe('paste');
 });
 
 test('opening an individual file never creates a root and reveal requires registration', async ({ page }) => {
@@ -129,14 +223,22 @@ test('one flat tree pins starred roots first and preserves expansion and registr
   await expect(beta.locator('.root-star')).toBeFocused();
   await expect(tree.locator('.root-name')).toHaveText(['beta','gamma','alpha']);
   await expect(tree.getByText('notes.md')).toHaveCount(1);
-  await beta.locator('.root-star').click();
+  await beta.locator('.root-star').click({button:'right'});
+  await page.getByRole('menuitem',{name:'즐겨찾기 해제'}).click();
   await expect(beta.locator('.root-star')).toHaveAttribute('aria-pressed','false');
+  await expect(beta.locator('.root-name')).toBeFocused();
   await expect(tree.locator('.root-name')).toHaveText(['gamma','alpha','beta']);
   await expect(beta.locator('.root-name')).toHaveAttribute('aria-expanded','true');
   await expect(tree.getByText('notes.md')).toHaveCount(1);
   await tree.locator('.favorite-row .root-star').click();
   await expect(tree.locator('.favorite-row, .roots-heading')).toHaveCount(0);
   await expect(tree.locator('.root-name')).toHaveText(['alpha','beta','gamma']);
+  await beta.locator('.root-name').press('Shift+F10');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('menuitem',{name:'즐겨찾기 등록'})).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(beta.locator('.root-star')).toHaveAttribute('aria-pressed','true');
   expect(await page.evaluate(() => (window as any).testHost.packets.filter((p:any) => p.type === 'listFolder').length)).toBe(1);
 });
 
@@ -167,6 +269,72 @@ test('registered roots are lazy and ignore responses from removed roots or previ
   await expect(tree.locator('.file-tree-row')).toHaveText(['current.md']);
   await expect(tree.locator('.favorite-row')).toHaveCount(0);
   await expect(tree.locator('.root-row')).toHaveCount(1);
+});
+
+test('first save follows the tree selection across new tabs, reselection and unregister', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    host.state = () => host.emit({ type: 'hostState', documentId: host.id, path: '', preferences: host.preferences });
+    host.emit({type:'folderRegistry', roots:[{id:'work', path:'C:/Work', favorite:false}]});
+    host.list = (entries: any[]) => {
+      const req = host.packets.findLast((p:any) => p.type === 'listFolder');
+      host.emit({...req, type:'folderEntries', root:'C:/Work', entries});
+    };
+  });
+  const saveFolder = () => page.evaluate(async () => {
+    const host = (window as any).testHost;
+    await window.folio.receive({type:'snapshot', requestId:'save', forSave:true});
+    return host.packets.findLast((p:any) => p.type === 'snapshot').saveFolder;
+  });
+  expect(await saveFolder()).toBeUndefined();
+  await page.locator('.root-name').click();
+  await page.evaluate(() => (window as any).testHost.list([{name:'문서',path:'C:/Work/문서',directory:true}]));
+  expect(await saveFolder()).toBe('C:/Work');
+  const folder = page.getByRole('treeitem', {name:'문서'});
+  await folder.click();
+  await page.evaluate(() => { const host = (window as any).testHost; host.id = 'new'; host.state(); });
+  await expect(folder).toHaveAttribute('aria-selected','true');
+  expect(await saveFolder()).toBe('C:/Work/문서');
+  await folder.press('ArrowRight');
+  await page.evaluate(() => (window as any).testHost.list([{name:'notes.md',path:'C:/Work/문서/notes.md'}]));
+  await page.getByRole('treeitem', {name:'notes.md'}).click();
+  expect(await saveFolder()).toBe('C:/Work/문서');
+  await page.locator('.root-name').click();
+  expect(await saveFolder()).toBe('C:/Work');
+  await page.evaluate(() => (window as any).testHost.emit({type:'folderRegistry', roots:[]}));
+  expect(await saveFolder()).toBeUndefined();
+});
+
+test('save refreshes the actual destination and highlights the file without moving editor focus', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = (window as any).testHost;
+    const root = 'C:/Work';
+    host.state = () => host.emit({type:'hostState', documentId:'draft', path:host.path ?? '', preferences:host.preferences});
+    host.state();
+    host.emit({type:'folderRegistry', roots:[{id:'work',path:root,favorite:false}]});
+    host.emit({type:'folderRoot', rootId:'work', target:root});
+    host.latest = () => host.packets.findLast((p:any) => p.type === 'listFolder');
+    host.list = (entries:any[], req = host.latest()) => host.emit({...req, type:'folderEntries', root, entries});
+    host.list([]);
+  });
+  const editor = page.locator('.ProseMirror');
+  await editor.focus();
+  const requests = await page.evaluate(() => {
+    const host = (window as any).testHost;
+    const old = host.latest();
+    host.path = 'C:/Work/New/저장.md';
+    host.emit({type:'saved',documentId:'draft',path:host.path});
+    host.state();
+    const refreshed = host.latest();
+    host.list([{name:'New',path:'C:/Work/New',directory:true}]);
+    const nested = host.latest();
+    host.list([{name:'저장.md',path:host.path}]);
+    host.list([],old);
+    return [old.requestId !== refreshed.requestId, refreshed.path, nested.path];
+  });
+  expect(requests).toEqual([true,'C:/Work','C:/Work/New']);
+  await expect(page.locator('.file-tree-row.current-file[aria-selected=true]')).toHaveText('저장.md');
+  await expect(editor).toBeFocused();
 });
 
 test('folder chevrons rotate on click and keyboard navigation while sibling labels stay aligned', async ({ page }) => {

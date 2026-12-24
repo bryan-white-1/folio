@@ -27,6 +27,31 @@
 .host-dialog.host-settings .host-muted{margin:4px 0 10px;font-size:calc(var(--ui-size) - 1px)}
 .host-settings .dialog-actions{margin-top:14px}
 .host-settings .dialog-actions button{border-radius:5px}
+.host-exit-dialog[open] {
+  display:flex;flex-direction:column;width:548px;padding:22px 24px;border-radius:10px;
+  font-size:var(--ui-size);--exit-accent:#205b49;--exit-warning:#a03526;
+}
+:root[data-theme=dark] .host-exit-dialog {--exit-accent:var(--accent);--exit-warning:#ffa895}
+.host-exit-dialog h2 {margin-bottom:16px}
+.host-exit-dialog .host-dialog-body {display:flex;flex-direction:column;min-height:0}
+.host-exit-dialog ul {
+  list-style:none;overflow:auto;max-height:44vh;padding:0;margin:0;
+  border:1px solid var(--line);border-radius:6px;
+}
+.host-exit-dialog li {
+  display:grid;grid-template-columns:20px minmax(0,1fr);gap:3px 10px;
+  padding:10px 14px;overflow-wrap:anywhere;
+}
+.host-exit-dialog li+li {border-top:1px solid var(--line)}
+.host-exit-dialog li:hover {background:var(--surface)}
+.host-exit-dialog .workspace-file-icon {grid-row:span 2;align-self:center;width:19px;height:19px}
+.host-exit-dialog b {font-size:calc(var(--ui-size) + 1px);font-weight:600}
+.host-exit-dialog span,.host-exit-dialog p {color:var(--muted)}
+.host-exit-dialog p {margin:12px 0 0}
+.host-exit-dialog .dialog-actions {flex-wrap:wrap;margin-top:18px}
+.host-exit-dialog button {border-radius:5px;padding:9px 14px}
+.host-exit-dialog button:first-child {margin-right:auto;color:var(--exit-warning);border-color:transparent;padding-inline:4px}
+.host-exit-dialog button.primary {background:var(--exit-accent);border-color:transparent;font-weight:600}
 .host-font-preview{padding:16px;border:1px solid var(--line);background:var(--surface);font-family:var(--document-font,"Malgun Gothic",sans-serif);font-size:var(--body-size)!important}
 :root[data-native-shell=true] .format-bar{overflow:visible}
 #native-shell{height:100vh;display:flex;flex-direction:column;--sidebar-width:260px;--outline-height:32px;background:var(--chrome)}

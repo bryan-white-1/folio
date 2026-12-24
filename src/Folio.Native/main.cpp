@@ -6,6 +6,7 @@
 constexpr UINT DispatchMessageId = WM_APP + 2;
 constexpr UINT FolderResultId = WM_APP + 3;
 #include "folders.h"
+#include "file-operations.h"
 #include "workspace.h"
 #include "word-export.h"
 struct App : DocumentState {
@@ -30,6 +31,7 @@ struct App : DocumentState {
     };
     std::map<std::string, Pending> snapshots, dialogs;
 #include "workspace.inc"
+#include "file-operations.inc"
     explicit App(std::wstring p, Activation &a) : broker(a), startup(std::move(p)) {}
     void defer(std::function<void()> fn) {
         auto p = std::make_unique<std::function<void()>>(std::move(fn));
@@ -56,15 +58,15 @@ struct App : DocumentState {
         else
             MessageBoxW(hwnd, wide(tr(text)).c_str(), L"Folio", MB_OK | MB_ICONERROR);
     }
-    void ask(std::string title, std::string message, Json::Array buttons, std::function<void(int)> done) {
+    void ask(std::string title, std::string message, Json::Array buttons, std::function<void(int)> done,
+             Json::Array exitDocuments = {}) {
         for (auto &button : buttons) button = tr(button.str());
         auto id = guid();
         dialogs.emplace(id, Pending{0, [done](Json j) { done(int(j["choice"].num(-1))); }});
-        post(Json::object({{"type", "hostDialog"},
-                           {"id", id},
-                           {"title", tr(title)},
-                           {"message", message},
-                           {"buttons", buttons}}));
+        auto dialog = Json::object({{"type", "hostDialog"}, {"id", id}, {"title", tr(title)},
+                                    {"message", message}, {"buttons", buttons}});
+        if (!exitDocuments.empty()) dialog["exitDocuments"] = std::move(exitDocuments);
+        post(std::move(dialog));
     }
     ULONGLONG editorDeadline() const {
         // Opening or scanning a near-limit Markdown document may outlast a small-file request.
@@ -205,7 +207,8 @@ struct App : DocumentState {
         park(); static_cast<DocumentState &>(*this) = std::move(next);
         load(original, false, std::move(afterLoad)); recovery();
     }
-    std::optional<fs::path> pick(bool save, bool image = false, const std::wstring &suggestedName = {}, bool word = false) {
+    std::optional<fs::path> pick(bool save, bool image = false, const std::wstring &suggestedName = {}, bool word = false,
+                                 const fs::path &initialFolder = {}) {
         Com<IFileDialog> dialog;
         if (save)
             hrcheck(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
@@ -234,9 +237,10 @@ struct App : DocumentState {
             dialog->SetDefaultExtension(image ? suffix.c_str() + 1 : word ? L"docx" : textMode ? L"txt" : L"md");
             dialog->SetFileName(!suggestedName.empty() ? suggestedName.c_str() : path.empty() ? wide(tr(textMode ? "새 문서.txt" : "새 문서.md")).c_str() : path.filename().c_str());
         }
-        if (!path.empty()) {
+        const auto folder = path.empty() ? initialFolder : path.parent_path();
+        if (!folder.empty()) {
             Com<IShellItem> dir;
-            if (SUCCEEDED(SHCreateItemFromParsingName(path.parent_path().c_str(), nullptr,
+            if (SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr,
                                                       __uuidof(IShellItem), (void **)dir.put())))
                 dialog->SetFolder(dir.get());
         }
@@ -254,7 +258,9 @@ struct App : DocumentState {
         if (preview) { done(false); return; }
         snapshot([this, saveAs, done](Json s) {
             safe([&] {
-                auto chosen = (saveAs || path.empty()) ? pick(true) : std::optional<fs::path>(path);
+                std::optional<fs::path> chosen = path;
+                if (path.empty()) chosen = pick(true, false, {}, false, folders.saveFolder(s["saveFolder"].str()));
+                else if (saveAs) chosen = pick(true);
                 if (!chosen) {
                     done(false);
                     return;
@@ -299,6 +305,7 @@ struct App : DocumentState {
                         lastExternal = fileHash;
                         remember(prefs, path);
                         post(Json::object({{"type", "saved"},
+                                           {"path", utf8(path.wstring())},
                                            {"text", assets.converted ? normalize(text) : s["text"].str()}, {"converted", assets.converted},
                                            {"revision", s["revision"]},
                                            {"name", utf8(path.filename().wstring())}, {"kind", textMode ? "text" : "markdown"}, {"fileText", textMode ? original : ""}, {"newline", newline},
@@ -364,34 +371,10 @@ struct App : DocumentState {
         }});
     }
     bool clipboard(const std::wstring &text, const std::string &html = {}) {
-        bool opened = false;
-        for (int i = 0; i < 6; i++) {
-            if (OpenClipboard(hwnd)) {
-                opened = true;
-                break;
-            }
-            Sleep(20);
-        }
-        if (!opened)
-            return false;
+        fileops::Clipboard clip(hwnd);
+        if (!clip.opened) return false;
         bool ok = EmptyClipboard();
-        auto put = [](UINT format, const void *data, size_t bytes) {
-            HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes);
-            if (!h)
-                return false;
-            void *p = GlobalLock(h);
-            if (!p) {
-                GlobalFree(h);
-                return false;
-            }
-            memcpy(p, data, bytes);
-            GlobalUnlock(h);
-            if (!SetClipboardData(format, h)) {
-                GlobalFree(h);
-                return false;
-            }
-            return true;
-        };
+        auto put = fileops::Clipboard::put;
         ok = ok && put(CF_UNICODETEXT, text.c_str(), (text.size() + 1) * sizeof(wchar_t));
         if (!html.empty()) {
             std::string header = "Version:0.9\r\nStartHTML:0000000000\r\nEndHTML:"
@@ -411,7 +394,6 @@ struct App : DocumentState {
             auto data = header + prefix + html + suffix;
             ok = ok && put(RegisterClipboardFormatW(L"HTML Format"), data.c_str(), data.size() + 1);
         }
-        CloseClipboard();
         return ok;
     }
     void imageEdit(const Json &m) {
@@ -547,8 +529,13 @@ struct App : DocumentState {
                 snapshot([this, arg](Json) { activate(arg.empty() ? documentId : arg, [this] {
                     canLeave([this] { removeActive(); });
                 }); });
-            } else if (name == "saveAll" || name == "close") {
-                snapshot([this, name](Json) { park(); processDocuments(tabOrder, 0, name == "close", documentId); });
+            } else if (name == "close") {
+                snapshot([this](Json) { requestClose(); });
+            } else if (name == "saveAll") {
+                snapshot([this](Json) {
+                    park();
+                    saveAll(0, [this, originalId = documentId] { activate(originalId); });
+                });
             } else if (name == "reload") {
                 if (path.empty()) { busy = false; return; }
                 if (preview) { readPreview(path); displayDocument(true); return; }
@@ -577,6 +564,10 @@ struct App : DocumentState {
                     folders = std::move(next);
                     sendFolders();
                 }
+                busy = false;
+            } else if (name == "openFolderInExplorer") {
+                auto it = folders.find(arg);
+                if (it != folders.roots.end()) fileops::explore(workingFolder(it->path, it->path), false);
                 busy = false;
             } else if (name == "copySelectedPath") {
                 toast(clipboard(wide(arg)) ? "전체 경로를 복사했습니다" : "클립보드를 사용할 수 없습니다"); busy = false;
@@ -662,6 +653,13 @@ struct App : DocumentState {
         }
         if (type == "wordExport") { receiveWord(m); return; }
         if (type == "listFolder") { listFolder(std::move(m)); return; }
+        if (type == "fileAction") {
+            if (!busy && ready && !closing) {
+                busy = true;
+                safe([&] { fileAction(m); });
+            }
+            return;
+        }
         if (type == "loaded" && m["documentId"].str() == documentId) {
             loadDeadline = 0; auto next = std::move(loaded); loaded = {}; if (next) next(); else busy = false; return;
         }
@@ -1033,6 +1031,9 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         case WM_GETMINMAXINFO:
             ((MINMAXINFO *)lp)->ptMinTrackSize = {850, 620};
             return 0;
+        case WM_ACTIVATE:
+            if (LOWORD(wp) != WA_INACTIVE && app->ready) app->post(Json::object({{"type", "refreshFolders"}}));
+            break;
         case WM_SETFOCUS:
             if (app->controller)
                 app->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);

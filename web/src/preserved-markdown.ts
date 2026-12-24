@@ -6,7 +6,8 @@ import { readTextColors } from './text-color-markdown';
 
 // Convert unsupported syntax before commonmark's normalizers can discard or expand it.
 // Raw tokens are inert document atoms, never executable HTML.
-type Ast = { type: string; value?: string; children?: Ast[]; position?: { start: { offset?: number }; end: { offset?: number } } };
+type Ast = { type: string; value?: string; children?: Ast[]; listIndent?: number; position?: { start: { offset?: number }; end: { offset?: number } } };
+export const listIndentStep = '&emsp;&emsp;';
 export const frontmatter = $remark('folio-frontmatter', () => remarkFrontmatter, ['yaml', 'toml']);
 export const preserveSyntax = $remark('folio-preserve-syntax', () => () => (tree, file) => {
   readLayoutMetadata(tree);
@@ -14,6 +15,21 @@ export const preserveSyntax = $remark('folio-preserve-syntax', () => () => (tree
   const source = String(file.value);
   function visit(parent: Ast) {
     parent.children = parent.children?.map(node => {
+      const first = node.type === 'paragraph' && node.children?.[0];
+      // GFM parses a task's empty placeholder as inline HTML after "[ ]".
+      if (parent.type === 'listItem' && first && first.type === 'html' && node.children?.length === 1 &&
+          /^<br\s*\/?\s*>$/i.test(first.value ?? '')) return { type: 'paragraph', children: [] };
+      // Decode only explicit entities, leaving literal Unicode spaces intact.
+      if (first && first.type === 'text' && first.value?.startsWith('\u2003\u2003')) {
+        const start = first.position?.start.offset;
+        let listIndent = 0;
+        while (start !== undefined && source.startsWith(listIndentStep, start + listIndent * listIndentStep.length)) listIndent++;
+        if (listIndent) {
+          node.listIndent = listIndent;
+          first.value = first.value.slice(listIndent * 2);
+          if (!first.value) node.children!.shift();
+        }
+      }
       if (['html', 'definition', 'linkReference', 'imageReference', 'footnoteDefinition', 'footnoteReference', 'yaml', 'toml'].includes(node.type)) {
         const start = node.position?.start.offset; const end = node.position?.end.offset;
         const raw = start !== undefined && end !== undefined ? source.slice(start, end) : node.value ?? '';

@@ -1,5 +1,6 @@
 #include "../../src/Folio.Native/platform.h"
 #include "../../src/Folio.Native/folders.h"
+#include "../../src/Folio.Native/file-operations.h"
 #include "../../src/Folio.Native/word-export.h"
 #include <iostream>
 void require(bool value, const char *message) {
@@ -31,6 +32,41 @@ int main() {
     require(!folders.overlaps(root / L"Work-old"), "Sibling prefix");
     folders.save();
     require(FolderRegistry::load().entries().dump() == folders.entries().dump(), "Offline folder and favorite restore");
+    auto notes = work / L"문서";
+    fs::create_directories(notes);
+    {
+      auto src = root / L"기획 자료.zip";
+      std::string payload("data\0binary", 11);
+      atomicWrite(src, payload);
+      auto dest = fileops::copyNew(src, workingFolder(work, notes), false);
+      auto file = fileops::File(dest);
+      require(fileops::copyNew(src, notes, true).empty(), "Skip duplicate");
+      auto second = fileops::copyNew(dest, notes, false);
+      require(second.filename() == L"기획 자료 (2).zip" && readBytes(second, 100) == payload, "Keep both");
+      auto data = fileops::dropData({file, fileops::File(second)});
+      auto header = reinterpret_cast<const DROPFILES *>(data.data());
+      auto paths = reinterpret_cast<const wchar_t *>(data.data() + header->pFiles);
+      require(header->fWide && fs::path(paths) == dest, "Unicode file drop");
+      paths += wcslen(paths) + 1;
+      require(fs::path(paths) == second && paths[wcslen(paths) + 1] == 0, "Multiple files and final terminator");
+      atomicWrite(dest, "changed");
+      rejects([&] { file.verify(); });
+      rejects([&] { fileops::File folder(notes); });
+      rejects([&] { fileops::child(notes, L"..\\escape"); });
+      rejects([&] { fileops::child(notes, L"file.txt:stream"); });
+      rejects([&] { workingFolder(work, root); });
+      fs::create_directories(work / L".git" / L"sub");
+      rejects([&] { workingFolder(work, work / L".git" / L"sub"); });
+      fs::remove(second);
+      fs::remove(dest);
+      fs::remove(src);
+    }
+    require(same(folders.saveFolder(utf8(work.wstring())), work), "Save in registered root");
+    require(same(folders.saveFolder(utf8(notes.wstring())), notes), "Save in selected subfolder");
+    require(folders.saveFolder("").empty() && folders.saveFolder(utf8(root.wstring())).empty(), "No selection or outside registry");
+    require(folders.saveFolder(utf8((work / L".." / L"Work-old").wstring())).empty(), "No sibling traversal");
+    fs::remove(notes);
+    require(folders.saveFolder(utf8(notes.wstring())).empty(), "Deleted selection falls back");
     auto j = Json::parse("{\"한글\":\"\\ud83d\\ude00\\n\\\"\",\"n\":1.5e2,"
                          "\"a\":[true,null,false]}");
     require(j["n"].num() == 150, "JSON number");

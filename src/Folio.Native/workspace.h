@@ -21,6 +21,9 @@ struct DocumentState {
     std::string fileHash, lastExternal, newline = "\n", original, documentId = "welcome", assetId = guid();
     bool bom = false, textMode = false;
     std::shared_ptr<const std::string> preview;
+    std::string documentName() const {
+        return path.empty() ? tr(textMode ? "제목 없음.txt" : "제목 없음.md") : utf8(path.filename().wstring());
+    }
     const char *kind() const { return preview ? "image" : textMode ? "text" : "markdown"; }
     std::string previewUrl() const { return "https://document.local/.folio-preview/" + documentId + "/" + fileHash; }
     void readPreview(const fs::path &file) {

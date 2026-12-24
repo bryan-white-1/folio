@@ -1,6 +1,3 @@
-    std::string documentName() const {
-        return path.empty() ? tr(textMode ? "제목 없음.txt" : "제목 없음.md") : utf8(path.filename().wstring());
-    }
     void park() {
         if (documentId == "welcome" && !current["dirty"].boolean()) return;
         if (!documents.contains(documentId)) tabOrder.push_back(documentId);
@@ -11,7 +8,7 @@
         for (const auto &id : tabOrder) {
             auto &d = documents.at(id);
             result.push_back(Json::object({{"id", id}, {"path", utf8(d.path.wstring())},
-                {"name", d.path.empty() ? tr(d.textMode ? "제목 없음.txt" : "제목 없음.md") : utf8(d.path.filename().wstring())},
+                {"name", d.documentName()},
                 {"dirty", d.current["dirty"]}, {"kind", d.kind()},
                 {"external", d.fileHash != d.lastExternal},
                 {"externalVersion", d.fileHash != d.lastExternal ? (d.lastExternal.empty() ? "deleted" : d.lastExternal) : ""}}));
@@ -51,27 +48,51 @@
         post(Json::object({{"type", "discardSession"}, {"id", id}}));
         recovery();
     }
-    void processDocuments(std::vector<std::string> ids, size_t index, bool exiting, std::string originalId) {
-        if (index == ids.size()) {
-            if (exiting) {
-                RECT r; GetWindowRect(hwnd, &r); prefs["Width"] = r.right-r.left; prefs["Height"] = r.bottom-r.top; savePreferences(prefs);
-                std::error_code ec; fs::remove(dataDirectory() / L"recovery.json", ec);
-                if (ec) { busy = false; error("복구 기록 정리 실패"); return; }
-                closing = true; DestroyWindow(hwnd);
-            } else activate(originalId);
+    void saveAll(size_t index, std::function<void()> done) {
+        while (index < tabOrder.size() && !documents.at(tabOrder[index]).current["dirty"].boolean()) ++index;
+        if (index == tabOrder.size()) { done(); return; }
+        activate(tabOrder[index], [this, index, done] {
+            save(false, [this, index, done](bool ok) {
+                if (!ok) { busy = false; return; }
+                snapshot([this, index, done](Json) { park(); saveAll(index + 1, done); });
+            });
+        });
+    }
+    void finishClose() {
+        RECT r; GetWindowRect(hwnd, &r); prefs["Width"] = r.right-r.left; prefs["Height"] = r.bottom-r.top; savePreferences(prefs);
+        std::error_code ec; fs::remove(dataDirectory() / L"recovery.json", ec);
+        if (ec) { busy = false; error("복구 기록 정리 실패"); return; }
+        closing = true; DestroyWindow(hwnd);
+    }
+    void requestClose() {
+        park();
+        Json::Array modified;
+        std::string singleId;
+        for (size_t i = 0; i < tabOrder.size(); ++i) {
+            const auto &d = documents.at(tabOrder[i]);
+            if (!d.current["dirty"].boolean()) continue;
+            singleId = d.documentId;
+            modified.push_back(Json::object({
+                {"name", d.documentName()},
+                {"folder", utf8(d.path.parent_path().wstring())}, {"tab", int(i + 1)}}));
+        }
+        if (modified.empty()) { finishClose(); return; }
+        if (modified.size() == 1) {
+            activate(singleId, [this] { canLeave([this] { finishClose(); }); });
             return;
         }
-        auto id = ids[index];
-        if (!documents.contains(id) || !documents.at(id).current["dirty"].boolean()) {
-            processDocuments(ids, index + 1, exiting, originalId); return;
-        }
-        activate(id, [this, ids, index, exiting, originalId] {
-            auto next = [this, ids, index, exiting, originalId] {
-                snapshot([this, ids, index, exiting, originalId](Json) { park(); processDocuments(ids, index + 1, exiting, originalId); });
-            };
-            if (exiting) canLeave(next);
-            else save(false, [this, next](bool ok) { if (ok) next(); else busy = false; });
-        });
+        ask("변경 내용을 저장할까요?", tr("저장하지 않고 종료하면 변경 내용이 사라집니다."),
+            {"모두 저장 후 종료", "저장하지 않고 종료", "취소"},
+            [this, revision = current["revision"].num()](int choice) {
+                if (choice != 0 && choice != 1) { busy = false; return; }
+                // Only the active editor could change while the prompt was opening.
+                snapshot([this, choice, revision](Json) {
+                    if (current["revision"].num() != revision) { requestClose(); return; }
+                    if (choice == 1) { finishClose(); return; }
+                    // Recheck every tab before removing recovery data.
+                    saveAll(0, [this] { requestClose(); });
+                });
+            }, std::move(modified));
     }
     void recoverDocuments(Json recoveryData, std::function<void()> next) {
         ask("저장하지 않은 문서", tr("이전 실행에서 저장하지 않은 문서가 있습니다."), {"복구", "삭제", "앱 닫기"},
@@ -147,21 +168,12 @@
         Json::Array entries; std::string errorText;
         try {
             const auto dir = folderPath(wide(request["path"].str()));
-            if (!containsPath(job->base, dir)) throw std::runtime_error("프로젝트 폴더 밖은 탐색할 수 없습니다.");
-            auto root = folderPath(fs::canonical(job->base)), resolved = folderPath(fs::canonical(dir));
-            if (!containsPath(root, resolved)) throw std::runtime_error("프로젝트 폴더 밖은 탐색할 수 없습니다.");
-            for (auto p = dir; !same(p, job->base); p = p.parent_path()) {
-                auto attrs = GetFileAttributesW(p.c_str());
-                if (attrs == INVALID_FILE_ATTRIBUTES || p == p.parent_path()) throw std::runtime_error("폴더를 열 수 없습니다.");
-                if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) throw std::runtime_error("연결 폴더는 순환 탐색 방지를 위해 펼치지 않습니다.");
-            }
+            auto resolved = checkedFolder(job->base, dir);
             for (const auto &entry : fs::directory_iterator(resolved)) {
                 auto name = entry.path().filename().wstring(); auto attrs = GetFileAttributesW(entry.path().c_str());
                 if (attrs == INVALID_FILE_ATTRIBUTES) continue;
                 bool directory = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0, link = (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-                auto upperName = upper(name);
-                bool excluded = directory && (upperName == L".GIT" || upperName == L"NODE_MODULES" || upperName == L"DIST" || upperName == L"BUILD" || upperName == L".TOOLS" || upperName == L"BIN" || upperName == L"OBJ");
-                if (excluded) continue;
+                if (directory && excludedFolder(entry.path())) continue;
                 entries.push_back(Json::object({{"name", utf8(name)}, {"path", utf8((dir / name).wstring())}, {"directory", directory}, {"link", link}}));
                 if (entries.size() == 5000) { errorText = tr("항목 5,000개까지만 표시합니다."); break; }
             }

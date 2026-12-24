@@ -181,8 +181,8 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void, 
     else if (e.key === 'Tab' && entries.length) { e.preventDefault(); e.stopImmediatePropagation(); const i = entries.findIndex(x => x.id === currentId); command('activateTab', entries[(i + (e.shiftKey ? entries.length - 1 : 1)) % entries.length].id); }
     else if (e.key.toLowerCase() === 'g' && document.documentElement.dataset.documentKind === 'text') { e.preventDefault(); e.stopImmediatePropagation(); document.querySelector<HTMLButtonElement>('.text-tools button:last-child')?.click(); }
   }, true);
-  return (packet: Packet) => {
-    folders(packet);
+  function receive(packet: Packet) {
+    folders.receive(packet);
     if (packet.type === 'hostState') {
       shell.querySelector<HTMLButtonElement>('[data-host-command="save"]')!.disabled = packet.kind === 'image';
       const changedDocument = currentId !== packet.documentId;
@@ -192,5 +192,6 @@ export function installWorkspace(shell: HTMLElement, send: (p: Packet) => void, 
         if (changedDocument && pane === 'outline') selectPane('files');
       }
     }
-  };
+  }
+  return { receive, saveFolder: folders.saveFolder };
 }

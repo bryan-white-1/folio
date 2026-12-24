@@ -1,4 +1,15 @@
-Updated: 2026-12-21 12:51 KST (UTC+09:00)
+Updated: 2026-12-24 09:11 KST (UTC+09:00)
+
+# Folio 0.2.19 — File management and list editing
+
+- Right-click a folder or press **Shift+F10** to open it in File Explorer, copy its path, or paste files. Registered folders also offer favorites and **Remove folder from list**. The star stays visible, and removing a folder keeps its files and open tabs intact.
+- Select multiple files in one folder with **Ctrl** or **Shift**. Copy saved files between Folio and File Explorer, copy paths with **Ctrl+Shift+C**, or send local files to the Recycle Bin after confirmation. When a name is already taken, keep both copies, skip the file, or cancel.
+- New documents start their first Save dialog in the selected folder. When several tabs have unsaved changes, review them together before exiting.
+- In rendered lists, use **Tab** and **Shift+Tab** to adjust indentation. On an empty item, **Backspace** removes the marker and **Enter** returns to body text. Checkboxes align with the first line of each item.
+
+Windows x64 downloads include the online MSI, portable ZIP, SHA-256 checksums and MSI manifest. Close Folio before upgrading. The MSI downloads WebView2 if needed. Packages are unsigned.
+
+[Changes since 0.2.18](https://github.com/bryan-white-1/folio/compare/v0.2.18...v0.2.19)
 
 # Folio 0.2.18 — Multiple folders and favorites
 
