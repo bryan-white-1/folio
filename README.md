@@ -1,10 +1,10 @@
-Updated: 2026-12-24 09:10 KST (UTC+09:00)
+Updated: 2026-12-24 09:16 KST (UTC+09:00)
 
 # Folio
 
 **A lightweight Markdown editor for Windows.** Star your project folders, edit formatted Markdown directly, and share your work as a single `.md` file with images or an editable Word document. Your files stay local. No account or subscription required.
 
-[**Download Folio 0.2.19 for Windows x64**](https://github.com/bryan-white-1/folio/releases/download/v0.2.19/Folio-Setup-0.2.19-win-x64-online.msi) · [Portable ZIP](https://github.com/bryan-white-1/folio/releases/download/v0.2.19/Folio-0.2.19-native-win-x64.zip) · [Release notes](RELEASE_NOTES.md) · [Build from source](#build-from-source)
+[**Download Folio 0.2.19 for Windows x64**](https://github.com/bryan-white-1/folio/releases/download/v0.2.19/Folio-Setup-0.2.19-win-x64-online.msi) · [Portable ZIP](https://github.com/bryan-white-1/folio/releases/download/v0.2.19/Folio-0.2.19-native-win-x64.zip) · [Release notes](RELEASE_NOTES.md) · [Build from source](#build-from-source) · [Code signing policy](#code-signing-policy)
 
 ![Folio with Coastal rides starred above two other folders and a route brief open with a Mermaid diagram and a table](docs/images/folio-overview.png)
 
@@ -43,6 +43,18 @@ cd folio
 The portable ZIP and MSI are written to `artifacts/`. For an offline installer, run `./build.ps1 -Msi -RuntimeMode Offline`.
 
 [Functional specification](SPEC.md) · [Native architecture](NATIVE_MIGRATION.md) · [Test results](TEST_RESULTS.md)
+
+## Code signing policy
+
+Folio is applying to the SignPath Foundation. Releases through 0.2.19 are unsigned. If approved, signed releases will carry this credit:
+
+> Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+[Bryan Baek](https://github.com/bryanbaek75) maintains Folio, reviews external contributions and approves signing requests. Each signing request requires manual approval of the source revision and its [GitHub Actions build](https://github.com/bryan-white-1/folio/actions/workflows/windows.yml). Only Folio binaries and installers are eligible. Third-party components retain their original signatures.
+
+### Privacy
+
+Folio edits documents locally. It has no account service or built-in analytics. Settings and recovery copies stay on your PC. Opening a link in your browser can contact the destination website. The online installer downloads Microsoft WebView2 if needed. The runtime may contact Microsoft for updates and diagnostics. See the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
 
 ## License and feedback
 
