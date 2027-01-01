@@ -76,6 +76,7 @@ export function installNativeShell(bridge: Bridge | undefined, exportPlain: () =
       </section>
       <section role="group" aria-label="설정 및 도움말">
         ${item('configuration', 'settings', '설정')}
+        ${item('checkUpdates', 'refresh', '업데이트 확인')}
         ${item('examples', 'book', '기본 예제')}
       </section>
     </div>`);
@@ -288,6 +289,78 @@ export function installNativeShell(bridge: Bridge | undefined, exportPlain: () =
     d.dialog.showModal();
     d.body.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus();
   }
+  let updatesHidden = false;
+  function showUpdate(p: Packet) {
+    const { state, latest, current, installed, trusted } = p;
+    const badge = el('host-more');
+    badge.classList.toggle('update-pending', !!latest);
+    const item = moreItem('checkUpdates');
+    item.querySelector('small')?.remove();
+    if (latest) {
+      const tag = document.createElement('small');
+      tag.textContent = 'v' + latest;
+      item.append(tag);
+    }
+    if (p.automatic || updatesHidden || (modal && localDialog !== 'update')) {
+      if (state === 'available' || state === 'ready')
+        shellReceive({ type: 'toast', message: t('새 버전이 있습니다. 더 보기에서 업데이트를 확인하세요.') });
+      if (state === 'error') shellReceive({ type: 'toast', message: p.message });
+      return;
+    }
+    const d = updateDialog ??= createDialog(t('Folio 업데이트'), 'update');
+    if (!d.dialog.open) {
+      d.dialog.classList.add('host-update');
+      d.dialog.addEventListener('close', () => { updateDialog = undefined; updatesHidden = true; }, {once: true});
+      d.dialog.showModal();
+    }
+    if (d.dialog.dataset.state !== state) {
+      d.dialog.dataset.state = state;
+      d.dialog.querySelector('.dialog-actions')!.replaceChildren();
+      const title = {
+        checking: '최신 버전 확인 중…', current: '최신 버전을 사용 중입니다.', available: '새 버전이 있습니다.',
+        downloading: '설치 파일 다운로드 중…', ready: '설치 파일 검증 완료', error: '업데이트 실패',
+      }[String(state)] ?? 'Folio 업데이트';
+      d.body.innerHTML = uiHtml(`<section class="update-summary">
+        ${actionIcon('refresh')}<div><strong role="status"></strong><div class="host-muted"></div></div>
+        </section><progress aria-label="업데이트 진행률"></progress><p></p>`);
+      d.body.querySelector('strong')!.textContent = t(title);
+      d.body.querySelector('.host-muted')!.textContent = 'Folio ' + current +
+        (latest ? ' → ' + latest + '   ·   ' + (p.size / 1048576).toFixed(2) + ' MiB' : '');
+      d.body.querySelector('progress')!.hidden = state !== 'checking' && state !== 'downloading';
+      const note = d.body.querySelector('p')!;
+      if (state === 'available') note.textContent = t(installed
+        ? '다운로드 후 설치 파일을 검증합니다. 설치 전까지 계속 편집할 수 있습니다.'
+        : '포터블 버전은 ZIP을 새 폴더에 압축 해제하세요. 구형 EXE 설치본은 설치 전환 안내를 확인하세요.');
+      if (state === 'ready') note.textContent = t(trusted
+        ? '문서를 저장하고 Folio를 종료한 후 업데이트를 설치하고 다시 시작합니다.'
+        : '게시자를 자동으로 확인할 수 없습니다. 문서를 저장하고 종료한 후 탐색기에서 선택된 MSI를 직접 실행하세요.');
+      if (state === 'error') note.textContent = p.message;
+      if (state === 'current') note.textContent = t('GitHub 정식 릴리스 기준입니다.');
+      if (latest && state !== 'downloading') {
+        const link = document.createElement('button');
+        link.textContent = t('릴리스 노트 보기'); link.className = 'update-notes';
+        link.onclick = () => command('releaseNotes'); d.body.append(link);
+        if (!installed) {
+          const guide = document.createElement('button');
+          guide.textContent = t('설치 전환 안내'); guide.className = 'update-notes';
+          guide.onclick = () => command('installationGuide'); d.body.append(guide);
+        }
+      }
+      const dismiss = d.button(t(state === 'available' || state === 'ready' ? '나중에' : '닫기'), () => d.dialog.close());
+      if (state === 'available') d.button(t(installed ? '설치 파일 다운로드' : '포터블 ZIP 받기'),
+        () => command(installed ? 'downloadUpdate' : 'portableUpdate'), true);
+      if (state === 'ready') d.button(t(trusted ? '업데이트 후 재시작' : '종료 후 파일 보기'),
+        () => { d.dialog.close(); command('installUpdate'); }, true);
+      if (state === 'error') d.button(t('다시 시도'), () => command('checkUpdates'), true);
+      dismiss.focus();
+    }
+    if (state === 'downloading') {
+      const bar = d.body.querySelector('progress')!;
+      bar.max = p.size; bar.value = p.received;
+      d.body.querySelector('p')!.textContent = bar.position === 1 ? t('설치 파일 검증 중…') : Math.floor(bar.position * 100) + '%';
+    }
+  }
+  let updateDialog: ReturnType<typeof createDialog> | undefined;
   function settings() {
     if (modal) return;
     const original = {
@@ -295,6 +368,7 @@ export function installNativeShell(bridge: Bridge | undefined, exportPlain: () =
       EmbedImages: preferences.EmbedImages ?? true, BodyLineHeight: preferences.BodyLineHeight ?? 1.95,
       OutlineLineHeight: preferences.OutlineLineHeight ?? 2, DocumentAlignment: preferences.DocumentAlignment ?? 'center',
       FontFamily: preferences.FontFamily ?? defaultFontFamily, Language: preferences.Language ?? 'ko',
+      CheckUpdates: preferences.CheckUpdates ?? true,
     };
     const d = createDialog(t('설정'));
     d.dialog.classList.add('host-settings');
@@ -325,16 +399,19 @@ export function installNativeShell(bridge: Bridge | undefined, exportPlain: () =
     fontFamilies.forEach(family => { const option = document.createElement('option'); option.value = family; el('host-font-options').append(option); });
     body.value = String(original.BodyLineHeight); outline.value = String(original.OutlineLineHeight); alignment.value = original.DocumentAlignment; locale.value = original.Language;
     const embed = el<HTMLInputElement>('host-embed-images'); embed.checked = original.EmbedImages;
+    d.body.insertAdjacentHTML('beforeend', uiHtml(`<label class="host-check"><input type="checkbox" id="host-check-updates">시작할 때 자동으로 업데이트 확인</label><p class="host-muted">하루 한 번 GitHub에 새 버전을 확인합니다. 다운로드와 설치는 직접 선택합니다.</p>`));
+    const updates = el<HTMLInputElement>('host-check-updates'); updates.checked = original.CheckUpdates;
     let saved = false;
     const values = () => ({
       UiFontSize: Number(uiSize.value), BodyFontSize: Number(bodySize.value), WorkspaceZoom: Number(scale.value),
       EmbedImages: embed.checked, BodyLineHeight: body.valueAsNumber, OutlineLineHeight: outline.valueAsNumber,
       DocumentAlignment: alignment.value, FontFamily: font.value.trim(), Language: locale.value,
+      CheckUpdates: updates.checked,
     });
     const preview = () => { font.setCustomValidity(validFontFamily(font.value) ? '' : t('유효한 글꼴 이름을 입력하세요.')); save.disabled = !font.validity.valid || !body.validity.valid || !outline.validity.valid || !Number.isFinite(body.valueAsNumber + outline.valueAsNumber); if (!save.disabled) send({ type: 'hostPreferences', preferences: values(), save: false }); };
     d.button(t('기본값'), () => {
       uiSize.value = '13'; bodySize.value = String(defaultBodyFontSize); scale.value = '100';
-      embed.checked = true; body.value = '1.95'; outline.value = '2';
+      embed.checked = updates.checked = true; body.value = '1.95'; outline.value = '2';
       alignment.value = 'center'; font.value = defaultFontFamily; preview();
     });
     d.button(t('취소'), () => d.dialog.close()); const save = d.button(t('저장'), () => { saved = true; send({ type: 'hostPreferences', preferences: values(), save: true }); d.dialog.close(); }, true);
@@ -385,6 +462,7 @@ export function installNativeShell(bridge: Bridge | undefined, exportPlain: () =
     else if (name === 'exportPlain') void exportPlain();
     else if (name === 'theme') chooseTheme();
     else if (name === 'configuration') settings();
+    else if (name === 'checkUpdates') { updatesHidden = false; command(name); }
     else if (name === 'examples') examples();
     else if (name === 'sidebar') setSidebar(shell.classList.contains('host-no-sidebar'));
     else if (name === 'focus') toggleFocus();
@@ -448,6 +526,7 @@ export function installNativeShell(bridge: Bridge | undefined, exportPlain: () =
     }
     else if (p.type === 'hostCursor') { active = p.headingId ?? ''; shell.querySelectorAll<HTMLElement>('[data-heading]').forEach(row => { const selected = row.dataset.heading === active; row.setAttribute('aria-selected', String(selected)); row.tabIndex = selected ? 0 : -1; }); }
     else if (p.type === 'hostAction') action(p.name);
+    else if (p.type === 'hostUpdate') showUpdate(p);
     else if (p.type === 'hostDialog') { dialogs.push(p); if (modal && localDialog !== 'host') modal.close(); showNext(); }
     workspace.receive(p);
   });

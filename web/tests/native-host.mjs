@@ -47,6 +47,18 @@ try {
   const original = Buffer.from('\ufeff# 호스트 검증\r\n\r\n본문 한글.\n\n## 하위 제목\r\n\n| 열 | 내용 |\n| --- | --- |\n| 값 | 표 |\n');
   await writeFile(doc, original);
   await launch();
+  if (process.argv.includes('--check-updates')) {
+    const build = JSON.parse(await readFile(path.join(payload, 'folio-build.json'), 'utf8'));
+    await page.locator('#host-more').click();
+    await page.locator('[data-host-command=checkUpdates]').click();
+    const result = page.locator('.host-update:is([data-state=current],[data-state=available])');
+    await result.waitFor({timeout: 45000});
+    assert((await result.innerText()).includes(build.version));
+    await captureTheme('update-result.png');
+    await page.keyboard.press('Escape');
+    await result.waitFor({state:'detached'});
+    tests.push('Live GitHub version check in WebView2');
+  }
   await packet({ type: 'command', name: 'openPath', path: doc });
   await waitFor(async () => (await state()).text.includes('# 호스트 검증'), 'Open failed');
   await page.getByRole('treeitem').filter({ hasText: '하위 제목' }).waitFor();

@@ -1,4 +1,14 @@
-Updated: 2026-12-24 09:11 KST (UTC+09:00)
+Updated: 2027-01-01 21:37 KST (UTC+09:00)
+
+# Folio 0.2.20 — Update checks
+
+- Check GitHub automatically at startup or choose **More → Check for updates**. Settings lets you disable the daily check.
+- Download and verify the Windows installer while editing. Folio checks for unsaved changes before closing. For unsigned installations, run the selected MSI in File Explorer. Portable builds link to the new ZIP.
+- Install 0.2.20 manually to enable checks for subsequent versions.
+
+Windows x64 packages are unsigned. Save your documents and close Folio before running the online MSI. The installer downloads WebView2 if needed. The portable ZIP, SHA-256 checksums and MSI manifest are included below.
+
+[Changes since 0.2.19](https://github.com/bryan-white-1/folio/compare/v0.2.19...v0.2.20)
 
 # Folio 0.2.19 — File management and list editing
 

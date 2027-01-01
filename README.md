@@ -1,4 +1,4 @@
-Updated: 2026-12-24 12:25 KST (UTC+09:00)
+Updated: 2027-01-01 21:37 KST (UTC+09:00)
 
 # Folio
 
@@ -6,9 +6,9 @@ Updated: 2026-12-24 12:25 KST (UTC+09:00)
 
 Review the plans, diagrams, and code your agent generates. Edit them in place, save your decisions in Markdown, and point the agent to the revised files for its next task.
 
-**4.75 MiB online installer** for Windows x64. Markdown editing, Mermaid diagrams, image tools, and Word export work out of the box. No plugins or Folio account required.
+**5.06 MiB online installer** for Windows x64. Markdown editing, Mermaid diagrams, image tools, and Word export work out of the box. No plugins or Folio account required.
 
-[**Download Folio 0.2.19 for Windows x64**](https://github.com/bryan-white-1/folio/releases/download/v0.2.19/Folio-Setup-0.2.19-win-x64-online.msi) · [Portable ZIP](https://github.com/bryan-white-1/folio/releases/download/v0.2.19/Folio-0.2.19-native-win-x64.zip) · [Release notes](RELEASE_NOTES.md) · [Build from source](#build-from-source) · [Code signing policy](#code-signing-policy)
+[**Download Folio 0.2.20 for Windows x64**](https://github.com/bryan-white-1/folio/releases/download/v0.2.20/Folio-Setup-0.2.20-win-x64-online.msi) · [Portable ZIP](https://github.com/bryan-white-1/folio/releases/download/v0.2.20/Folio-0.2.20-native-win-x64.zip) · [Release notes](RELEASE_NOTES.md) · [Build from source](#build-from-source) · [Code signing policy](#code-signing-policy)
 
 ![Folio showing a starred Ticket routing folder, open YAML and Python tabs, and a Markdown plan with a Mermaid flowchart and routing rules](docs/images/folio-overview.png)
 
@@ -53,9 +53,11 @@ If another Markdown viewer blocks embedded images, turn off **Settings → Embed
 
 ## Install
 
+Starting with 0.2.20, Folio checks GitHub for a newer stable release at startup, at most once every 24 hours. Turn this off in **Settings** or use **More → Check for updates** at any time. The check sends no document content or file paths. On an unsigned MSI installation, choose **Download installer**, then **Close and show file** and run the selected MSI. Portable users can download a new ZIP.
+
 Run the Windows x64 installer above, then open **Folio** from the Start menu. The installer downloads [Microsoft WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) if needed. Editing works offline. To try a sample, choose **More → Example documents**.
 
-Windows 11 x64 is the primary tested platform. Packages are unsigned, so Windows may show a SmartScreen warning. Close Folio before upgrading. See the [installation guide](INSTALLER.md) for portable setup and upgrades from the EXE installer, and [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.19) for checksums.
+Windows 11 x64 is the primary tested platform. Packages are unsigned, so Windows may show a SmartScreen warning. Close Folio before upgrading. See the [installation guide](INSTALLER.md) for portable setup and upgrades from the EXE installer, and [release assets](https://github.com/bryan-white-1/folio/releases/tag/v0.2.20) for checksums.
 
 ## Build from source
 
@@ -73,7 +75,7 @@ The portable ZIP and MSI are written to `artifacts/`. For an offline installer, 
 
 ## Code signing policy
 
-Folio is applying to the SignPath Foundation. Releases through 0.2.19 are unsigned. If approved, signed releases will carry this credit:
+Folio is applying to the SignPath Foundation. Releases through 0.2.20 are unsigned. If approved, signed releases will carry this credit:
 
 > Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 

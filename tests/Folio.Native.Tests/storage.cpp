@@ -2,6 +2,7 @@
 #include "../../src/Folio.Native/folders.h"
 #include "../../src/Folio.Native/file-operations.h"
 #include "../../src/Folio.Native/word-export.h"
+#include "../../src/Folio.Native/updates.h"
 #include <iostream>
 void require(bool value, const char *message) {
   if (!value)
@@ -23,6 +24,41 @@ int main() {
   try {
     fs::create_directories(root);
     SetEnvironmentVariableW(L"FOLIO_DATA_DIRECTORY", root.c_str());
+    require(updates::parseVersion("0.2.10") > updates::parseVersion("0.2.9"), "Numeric versions");
+    for (auto v : {"0.2", "0.2.19.0", "0.2.1-beta", "0.2.01", "0.2.65536", "../0.2.21"})
+      rejects([&] { updates::parseVersion(v); });
+    require(!updates::due(86400, 1) && updates::due(86401, 1) && updates::due(1, 100), "Daily check");
+    auto prefsUpdate = defaults();
+    require(prefsUpdate["CheckUpdates"].boolean(), "Update checks default on");
+    prefsUpdate["CheckUpdates"] = false;
+    savePreferences(prefsUpdate);
+    require(!loadPreferences()["CheckUpdates"].boolean(true), "Update preference persists");
+    updates::Release next{"0.2.20"};
+    auto asset = Json::object({{"name", updates::filename(next.version)}, {"state", "uploaded"},
+                               {"browser_download_url", next.download()}, {"size", 5},
+                               {"digest", "sha256:" + hash("valid")}});
+    auto fixture = Json::object({{"tag_name", "v0.2.20"}, {"draft", false}, {"prerelease", false},
+                                 {"assets", Json::Array{asset}}});
+    auto release = updates::parseRelease(fixture, "0.2.19");
+    require(release.size == 5 && release.digest == hash("valid"), "Official release");
+    for (auto v : {"0.2.20", "0.2.21"})
+      require(updates::parseRelease(fixture, v).version.empty(), "No downgrade or reinstall");
+    for (auto field : {"draft", "prerelease"}) {
+      auto changed = fixture; changed[field] = true;
+      rejects([&] { updates::parseRelease(changed, "0.2.19"); });
+    }
+    for (auto field : {"name", "browser_download_url", "state", "size", "digest"}) {
+      auto changed = asset; changed[field] = "unknown";
+      fixture["assets"] = Json::Array{changed};
+      rejects([&] { updates::parseRelease(fixture, "0.2.19"); });
+    }
+    fixture["assets"] = Json::Array{};
+    rejects([&] { updates::parseRelease(fixture, "0.2.19"); });
+    rejects([&] { updates::stage(release, "wrong", {}); });
+    rejects([&] { updates::stage(release, "valid", root / L"Updates"); });
+    rejects([&] { updates::verifyMsi(root / L"settings.json", "0.2.20"); });
+    require(fs::is_empty(root / "Updates"), "Reject non-MSI and clean staging");
+    std::cout << "PASS update schedule, version, release source, digest and invalid MSI rejection\n";
     FolderRegistry folders;
     auto work = root / L"Work";
     folders.roots.push_back({guid(), work, true});

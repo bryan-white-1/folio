@@ -9,6 +9,7 @@ constexpr UINT FolderResultId = WM_APP + 3;
 #include "file-operations.h"
 #include "workspace.h"
 #include "word-export.h"
+#include "updates.h"
 struct App : DocumentState {
     Activation &broker;
     HWND hwnd = nullptr;
@@ -32,6 +33,7 @@ struct App : DocumentState {
     std::map<std::string, Pending> snapshots, dialogs;
 #include "workspace.inc"
 #include "file-operations.inc"
+#include "updates.inc"
     explicit App(std::wstring p, Activation &a) : broker(a), startup(std::move(p)) {}
     void defer(std::function<void()> fn) {
         auto p = std::make_unique<std::function<void()>>(std::move(fn));
@@ -476,6 +478,11 @@ struct App : DocumentState {
                                    {"error", tr("다른 작업이 끝난 뒤 다시 삽입하세요")}}));
             return;
         }
+        if (name == "checkUpdates" || name == "downloadUpdate" || name == "installUpdate" ||
+            name == "releaseNotes" || name == "portableUpdate" || name == "installationGuide") {
+            updateCommand(name);
+            return;
+        }
         if (name == "openExample") {
             if (arg != "formatting" && arg != "layout" && arg != "mermaid") return;
             name = "openPath";
@@ -738,7 +745,7 @@ struct App : DocumentState {
                                                   : "클립보드를 사용할 수 없습니다");
         } else if (type == "hostPreferences") {
             for (auto key : {"EmbedImages", "BodyLineHeight", "OutlineLineHeight", "DocumentAlignment", "FontFamily",
-                             "UiFontSize", "BodyFontSize", "WorkspaceZoom", "SidebarWidth", "Language", "Theme"})
+                             "UiFontSize", "BodyFontSize", "WorkspaceZoom", "SidebarWidth", "Language", "Theme", "CheckUpdates"})
                 if (!m["preferences"][key].null())
                     prefs[key] = m["preferences"][key];
             normalizePreferences(prefs);
@@ -970,6 +977,7 @@ struct App : DocumentState {
     }
     void tick() {
         auto now = GetTickCount64();
+        if (startupComplete && !closing) pollUpdates();
         if (wordExport && now - wordExport->touched > 300000) {
             wordExport.reset(); error("편집기 응답 시간이 초과되었습니다. 문서는 유지됩니다.");
         }
@@ -1091,6 +1099,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             initial = full(initial).wstring();
         Activation activation;
         bool isolated = GetEnvironmentVariableW(L"FOLIO_DATA_DIRECTORY", nullptr, 0) > 0;
+        if (!isolated) {
+            Handle updating(OpenMutexW(SYNCHRONIZE, FALSE, updates::mutexName));
+            if (updating.h) {
+                MessageBoxW(nullptr, uiLanguage == "ko" ? L"Folio 업데이트가 진행 중입니다." : L"Folio is updating.",
+                            L"Folio", MB_OK | MB_ICONINFORMATION);
+                return 0;
+            }
+        }
         std::wstring mutexName = isolated ? L"Local\\Folio.MarkdownEditor.Diagnostics." + activation.scope
                                           : L"Local\\Folio.MarkdownEditor";
         Handle mutex(CreateMutexW(nullptr, TRUE, mutexName.c_str()));

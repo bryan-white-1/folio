@@ -234,3 +234,12 @@
 .host-example{display:block;width:100%;padding:14px 10px;text-align:left;border-bottom:1px solid var(--line);font-size:var(--ui-size)}
 
 .host-dialog label.host-check{display:flex;align-items:center;gap:8px}.host-dialog .host-check input{width:1rem;height:1rem;margin:0;accent-color:var(--accent)}
+.host-update .update-summary{display:flex;align-items:center;gap:14px;background:var(--surface);padding:16px;border:1px solid var(--line)}
+.host-update .update-summary svg{width:30px;height:30px;color:var(--accent);flex-shrink:0}
+.host-update .update-summary strong{display:block;font-weight:600;font-size:calc(var(--ui-size) + 2px);margin-bottom:5px}
+.host-update progress{width:100%;accent-color:var(--accent);height:10px;margin-top:16px}
+.host-update button.update-notes{padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.host-update .update-notes+.update-notes{margin-left:14px}
+.host-update .dialog-actions{flex-wrap:wrap}
+#host-more.update-pending{position:relative}
+#host-more.update-pending::after{content:"";position:absolute;right:3px;top:3px;width:7px;height:7px;background:var(--accent);border-radius:50%}

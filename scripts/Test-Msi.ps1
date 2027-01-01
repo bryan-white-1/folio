@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$AppDirectory)
+param([Parameter(Mandatory)][string]$AppDirectory, [switch]$SkipSystemClipboard, [switch]$CheckUpdates)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $payload = (Resolve-Path -LiteralPath $AppDirectory).Path
@@ -35,7 +35,7 @@ function Test-MsiInstalled([string]$ProductCode) {
     try { $engine.ProductState($ProductCode) -eq 5 }
     finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($engine) }
 }
-$previous = '0.2.10'
+$previous = '0.2.19'
 & (Join-Path $PSScriptRoot 'Build-Msi.ps1') -AppDirectory $payload -Qa -PackageVersion $previous
 & (Join-Path $PSScriptRoot 'Build-Msi.ps1') -AppDirectory $payload -Qa
 $old = Join-Path $root "artifacts/Folio-Setup-$previous-win-x64-online-qa.msi"
@@ -52,6 +52,9 @@ try {
     [IO.File]::WriteAllText($document, '# Keep this document')
     Run-Msi @('/i',('"' + $current + '"'),('INSTALLFOLDER="' + $install + '"'),'ADDLOCAL=ALL') 'major-upgrade'
     Check (!(Test-MsiInstalled $oldCode)) 'Previous MSI product removed on upgrade'
+    Check (Test-Path -LiteralPath (Join-Path $install 'Folio.Update.exe')) 'Update helper installed'
+    Check ((Get-Item -LiteralPath (Join-Path $install 'Folio.exe')).VersionInfo.ProductVersion -eq $version) 'Installed version matches release'
+    Check ((Get-Content -LiteralPath $document -Raw) -eq '# Keep this document') 'Upgrade preserves user document'
     foreach ($file in Get-ChildItem -LiteralPath $payload -File -Recurse) {
         $relative = [IO.Path]::GetRelativePath($payload, $file.FullName)
         if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $install $relative)).Hash) { throw "Installed file mismatch: $relative" }
@@ -67,13 +70,17 @@ try {
     Run-Msi @('/fa',$currentCode) 'repair'
     Check (Test-Path (Join-Path $install 'Web/index.html')) 'Repair restores missing file'
     Run-Msi @('/i',('"' + $old + '"')) 'downgrade-block' 1603
-    & node (Join-Path $root 'web/tests/native-host.mjs') $install
+    $testOptions = @()
+    if ($SkipSystemClipboard) { $testOptions += '--skip-system-clipboard' }
+    if ($CheckUpdates) { $testOptions += '--check-updates' }
+    & node (Join-Path $root 'web/tests/native-host.mjs') $install @testOptions
     if ($LASTEXITCODE -ne 0) { throw 'Installed app integration failed.' }
     $results.Add('Installed app real WebView2 integration passed')
     Run-Msi @('/x',$currentCode) 'uninstall'
     $registered = $false
     Check (!(Test-MsiInstalled $currentCode)) 'Uninstall removes Windows Installer product registration'
     Check (!(Test-Path (Join-Path $install 'Folio.exe'))) 'Uninstall removes app binary'
+    Check (!(Test-Path (Join-Path $install 'Folio.Update.exe'))) 'Uninstall removes update helper'
     Check ((Get-Content -LiteralPath $document -Raw) -eq '# Keep this document') 'Uninstall preserves user document'
     Check (!(Test-Path $shortcut) -and !(Test-Path $desktop)) 'Uninstall removes shortcuts'
     Check (!(Test-Path $commandKey) -or !(Get-Item $commandKey).GetValue('')) 'Uninstall removes file-open registration'

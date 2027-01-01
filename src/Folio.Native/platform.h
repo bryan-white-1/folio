@@ -246,7 +246,7 @@ inline void logError(const std::string &message) {
 }
 inline constexpr int defaultBodyFontSize = 14;
 inline Json defaults() {
-    return Json::object({{"Theme", "light"}, {"EmbedImages", true},
+    return Json::object({{"Theme", "light"}, {"EmbedImages", true}, {"CheckUpdates", true},
                          {"Language", defaultLanguage()},
                          {"Width", 1280},
                          {"Height", 860},
@@ -261,6 +261,7 @@ inline Json defaults() {
                          {"FontFamily", "Malgun Gothic"}});
 }
 inline void normalizePreferences(Json &p) {
+    p["CheckUpdates"] = p["CheckUpdates"].boolean(true);
     p["EmbedImages"] = p["EmbedImages"].boolean(true);
     const auto theme = p["Theme"].str();
     if (theme != "light" && theme != "white" && theme != "dark" && theme != "explorer" && theme != "sky" &&

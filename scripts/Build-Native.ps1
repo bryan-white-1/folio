@@ -44,7 +44,7 @@ try {
     if (!(Test-Path dist/index.html)) { throw 'Missing web build' }
     if (!$SkipTests) { Invoke-Checked 'npm.cmd' @('test'); Invoke-Checked 'npm.cmd' @('run','test:ui') }
 } finally { Pop-Location }
-$version = '0.2.19'
+$version = '0.2.20'
 $publish = Join-Path $projectRoot "artifacts/Folio-$version-native-win-x64"
 if (Test-Path -LiteralPath $publish) { $publish += '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') }
 New-Item -ItemType Directory -Path $publish -Force | Out-Null
@@ -53,6 +53,8 @@ Push-Location (Join-Path $projectRoot 'src/Folio.Native')
 try { Invoke-Checked (Join-Path $toolchain 'bin/llvm-windres.exe') @('-I.','Folio.rc','-O','coff','-o',$resource) } finally { Pop-Location }
 $flags = @('-std=c++20','-fms-extensions','-DUNICODE','-D_UNICODE','-D_WIN32_WINNT=0x0A00','-Os','-static','-I',(Join-Path $sdk 'build/native/include'),'-I',$nativeTools)
 $libraries = @('-lole32','-loleaut32','-lshell32','-lshlwapi','-lbcrypt','-lcrypt32','-luuid','-ldwmapi','-luser32','-ladvapi32','-lgdi32')
+$libraries += @('-lwinhttp','-lwintrust','-lmsi','-lversion')
+Invoke-Checked $compiler ($flags + @('-municode','-mwindows',(Join-Path $projectRoot 'src/Folio.Native/update-runner.cpp'),'-o',(Join-Path $publish 'Folio.Update.exe'),'-Wl,--strip-all') + $libraries)
 Invoke-Checked $compiler ($flags + @('-municode','-mwindows',(Join-Path $projectRoot 'src/Folio.Native/main.cpp'),$resource,'-o',(Join-Path $publish 'Folio.exe'),'-Wl,--strip-all') + $libraries)
 Copy-Item -LiteralPath $loader -Destination $publish
 Copy-Item -LiteralPath (Join-Path $projectRoot 'web/dist') -Destination (Join-Path $publish 'Web') -Recurse

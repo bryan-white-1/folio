@@ -58,10 +58,11 @@
             });
         });
     }
-    void finishClose() {
+    void finishClose(std::function<void()> beforeExit = {}) {
         RECT r; GetWindowRect(hwnd, &r); prefs["Width"] = r.right-r.left; prefs["Height"] = r.bottom-r.top; savePreferences(prefs);
         std::error_code ec; fs::remove(dataDirectory() / L"recovery.json", ec);
         if (ec) { busy = false; error("복구 기록 정리 실패"); return; }
+        if (beforeExit) beforeExit();
         closing = true; DestroyWindow(hwnd);
     }
     void requestClose() {

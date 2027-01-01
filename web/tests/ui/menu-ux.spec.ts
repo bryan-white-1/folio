@@ -37,7 +37,7 @@ for (const lang of ['ko', 'en']) {
       await trigger.press('ArrowDown');
       const menu = page.locator('#host-menu');
       const items = menu.locator('button:visible:enabled');
-      expect(await items.count()).toBe(kind === 'markdown' ? 13 : kind === 'text' ? 9 : 8);
+      expect(await items.count()).toBe(kind === 'markdown' ? 14 : kind === 'text' ? 10 : 9);
       if (lang === 'en') expect(await menu.innerText()).not.toMatch(/[가-힣]/);
       for (const item of await items.all()) {
         await expect(item).toBeFocused();
@@ -61,6 +61,50 @@ for (const lang of ['ko', 'en']) {
     await expect(page.locator('.host-dialog textarea')).toHaveValue('C:/docs/art.png');
   });
 }
+
+test('update notification, progress, verified installer and automatic check setting', async ({page}) => {
+  await start(page, 'en');
+  await load(page);
+  const emit = (state: string, extra: object = {}) => page.evaluate(({state, extra}) =>
+    (window as any).chrome.webview.emit({type:'hostUpdate', state, current:'0.2.20', latest:'0.2.21',
+      size:5242880, installed:true, ...extra}), {state, extra});
+  const last = () => page.evaluate(() => (window as any).chrome.webview.packets.at(-1));
+  await emit('available', {automatic:true});
+  await expect(page.locator('#host-more')).toHaveClass(/update-pending/);
+  const modal = page.locator('.host-update');
+  await expect(modal).toHaveCount(0);
+  await page.locator('#host-more').click();
+  await page.getByRole('menuitem',{name:/Check for updates/}).click();
+  expect(await last()).toEqual({type:'command', name:'checkUpdates'});
+  await emit('checking', {latest:''});
+  await emit('available');
+  await expect(modal).toContainText('0.2.20 → 0.2.21');
+  await modal.getByText('Download installer').click();
+  expect(await last()).toEqual({type:'command', name:'downloadUpdate'});
+  await emit('downloading', {received:2621440});
+  await expect(modal).toContainText('50%');
+  await modal.getByText('Close').click();
+  await expect(modal).toHaveCount(0);
+  await emit('ready');
+  await expect(modal).toHaveCount(0);
+  await page.locator('#host-more').click();
+  await page.getByRole('menuitem',{name:/Check for updates/}).click();
+  await emit('ready');
+  await expect(modal).toContainText('run the selected MSI');
+  await expect(modal.getByText('Update and restart')).toHaveCount(0);
+  await emit('available', {installed:false});
+  await expect(modal.getByText('Download portable ZIP')).toBeVisible();
+  await emit('ready', {trusted:true});
+  await modal.getByRole('button', {name:'Update and restart'}).click();
+  expect(await last()).toEqual({type:'command', name:'installUpdate'});
+  await expect(modal).toHaveCount(0);
+  await page.locator('.host-bar nav [data-host-command=configuration]').click();
+  const option = page.getByLabel('Check for updates at startup');
+  await expect(option).toBeChecked();
+  await option.uncheck();
+  await page.locator('.host-settings .primary').click();
+  expect(await last()).toMatchObject({type:'hostPreferences', preferences:{CheckUpdates:false},save:true});
+});
 
 test('compact open menu, recent result, reload state and Markdown export route', async ({page}) => {
   await start(page);
